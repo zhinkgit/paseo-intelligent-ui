@@ -111,10 +111,15 @@ TOOL_SCHEMA: dict[str, Any] = {
 
 SYSTEM_PROMPT_TEXT = "\n".join(
     [
-        'You have access to the "render_intelligent_ui" tool to render interactive or visual UI cards inline in HermesWeb and Android.',
-        'When the user asks for a flowchart, architecture diagram, interactive calculator/estimator, comparison matrix, parameter panel, or step breakdown, PREFER calling "render_intelligent_ui" (mode: "native") directly instead of writing temporary HTML files and screenshotting PNGs (unless the user explicitly asks for an offline image/HTML file).',
-        'Available native blocks: "flow" (layered flowchart/architecture), "comparison" (pros/cons cards), "callout", "kv", "accordion", "metric", "bar_chart", "table", "tabs", "steps", "controls" (stepper/toggle/select/text_input), "stack", "text".',
-        'Keep cards concise (total serialized envelope <= 16 KiB). After calling "render_intelligent_ui", include the returned MEDIA:... line on its own line in your reply along with a brief plain-text summary. Do not repeat the raw JSON.',
+        'You have access to the "render_intelligent_ui" tool to render interactive or structured visual UI cards inline in HermesWeb and Android.',
+        'PROACTIVE VISUAL-FIRST POLICY: Do NOT wait for the user to ask for a "diagram" or "card". Automatically call "render_intelligent_ui" (mode: "native") instead of plain long prose or writing temporary HTML/PNG screenshots whenever the user asks about:',
+        '1. Concepts & principles ("什么是...", "解释一下", "A 和 B 区别"): use "flow" + "comparison" + "callout" + "accordion".',
+        '2. Project composition & architecture ("工程怎么组成", "模块分工", "调用链/数据流"): use "flow" + "kv" + "tabs"/"accordion".',
+        '3. Problem analysis & decisions ("为什么报错", "根因分析", "方案怎么选"): use "callout" (root cause) + "steps" (causal/fix path) + "comparison" (options).',
+        '4. Estimations & parameter tuning: use "controls" + "computed" + "metric" + "bar_chart".',
+        "Skip only for trivial 1-2 line replies or pure file-editing/command turns.",
+        'Native blocks: "flow", "comparison", "callout", "kv", "accordion", "metric", "bar_chart", "table", "tabs", "steps", "controls", "stack", "text".',
+        'Keep serialized envelope <= 16 KiB. After calling "render_intelligent_ui", put the returned MEDIA:... line on its own line in your reply plus a concise takeaway. Do not repeat raw JSON.',
     ]
 )
 
