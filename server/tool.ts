@@ -1,5 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
-import { defineAgentTool } from "@getpaseo/plugin/server";
+import { type AgentToolContext, defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { TIMELINE_KIND, TIMELINE_VERSION, TOOL_NAME } from "../shared/constants";
 import {
@@ -9,6 +8,8 @@ import {
   renderIntelligentUiInputSchema,
   validateSerializedPayloadSize,
 } from "../shared/schema";
+
+type PaseoApi = AgentToolContext["paseo"];
 
 /**
  * Compact MCP-friendly tool schema (~1 KB) so all providers (Claude, Codex,

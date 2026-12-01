@@ -1,6 +1,8 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { AgentToolContext } from "@getpaseo/plugin/server";
 import type { RenderIntelligentUiInput } from "../shared/schema";
 import { publishIntelligentUiWidget } from "./tool";
+
+type PaseoApi = AgentToolContext["paseo"];
 
 const NATIVE_DEMO: RenderIntelligentUiInput = {
   title: "云端推理成本实时估算器",
