@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseHermesEnvelope, parseVirtualAnchor } from "../hermes/envelope.ts";
+import { validateAndWrapForHermes } from "../hermes/validate-cli.ts";
+import { formatIntelligentUiDraft } from "../shared/draft-format.ts";
+
+test("validateAndWrapForHermes produces bounded versioned envelope and parses back from string and object", () => {
+  const wrapped = validateAndWrapForHermes({
+    title: "Hermes Native Flow",
+    mode: "native",
+    native: {
+      state: { nodes: 3 },
+      computed: { doubled: "nodes * 2" },
+      blocks: [
+        {
+          type: "flow",
+          layers: [
+            { nodes: [{ title: "Dispatcher" }] },
+            { connector: "single", nodes: [{ title: "Worker A" }, { title: "Worker B" }] },
+          ],
+        },
+        { type: "metric", label: "Total", value: "{{doubled}}" },
+      ],
+      actions: [{ id: "apply", label: "Apply" }],
+    },
+  });
+
+  assert.equal(wrapped.ok, true);
+  if (!wrapped.ok) return;
+
+  assert.ok(parseVirtualAnchor(wrapped.envelope.anchor));
+
+  // Object branch
+  const fromObj = parseHermesEnvelope(wrapped.envelope, wrapped.envelope.anchor);
+  assert.equal(fromObj.ok, true);
+
+  // String branch
+  const fromStr = parseHermesEnvelope(JSON.stringify(wrapped.envelope), wrapped.envelope.anchor);
+  assert.equal(fromStr.ok, true);
+
+  // Mismatched anchor must fail
+  const badAnchor = parseHermesEnvelope(wrapped.envelope, "/virtual/hermes-intelligent-ui/other_id.json");
+  assert.equal(badAnchor.ok, false);
+});
+
+test("validateAndWrapForHermes enforces 16 KiB Hermes envelope budget", () => {
+  const oversized = validateAndWrapForHermes({
+    title: "Oversized",
+    mode: "html",
+    html: {
+      code: `<div>${"中".repeat(6000)}</div>`,
+    },
+  });
+  assert.equal(oversized.ok, false);
+});
+
+test("parseHermesEnvelope rejects truncated JSON strings and overly deep objects", () => {
+  const truncated = parseHermesEnvelope(
+    '{"schemaVersion":1,"anchor":"/virtual/hermes-intelligent-ui/iui_1234.json","payload":',
+    "/virtual/hermes-intelligent-ui/iui_1234.json",
+  );
+  assert.equal(truncated.ok, false);
+
+  let deep = {};
+  let curr = deep;
+  for (let i = 0; i < 20; i += 1) {
+    curr.next = {};
+    curr = curr.next;
+  }
+  const deepRes = parseHermesEnvelope(deep, "/virtual/hermes-intelligent-ui/iui_1234.json");
+  assert.equal(deepRes.ok, false);
+});
+
+test("parseHermesEnvelope accepts valid 3-level stack card and rejects malformed blocks or oversized objects", () => {
+  const valid3Level = validateAndWrapForHermes({
+    title: "3-Level Stack",
+    mode: "native",
+    native: {
+      blocks: [
+        {
+          type: "stack",
+          direction: "column",
+          children: [
+            {
+              type: "stack",
+              direction: "row",
+              children: [
+                {
+                  type: "stack",
+                  direction: "column",
+                  children: [{ type: "text", content: "Leaf inside 3-level stack" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(valid3Level.ok, true);
+  if (valid3Level.ok) {
+    assert.equal(parseHermesEnvelope(valid3Level.envelope, valid3Level.envelope.anchor).ok, true);
+  }
+
+  const validMultiFlow = validateAndWrapForHermes({
+    title: "Multi-Flow Roundtrip",
+    mode: "native",
+    native: {
+      blocks: Array.from({ length: 4 }, (_, bi) => ({
+        type: "flow",
+        layers: Array.from({ length: 5 }, (_, li) => ({
+          nodes: Array.from({ length: 3 }, (_, ni) => ({
+            title: `F${bi}-L${li}-N${ni}`,
+            subtitle: "Step detail",
+          })),
+        })),
+      })),
+    },
+  });
+  assert.equal(validMultiFlow.ok, true);
+  if (validMultiFlow.ok) {
+    assert.equal(parseHermesEnvelope(validMultiFlow.envelope, validMultiFlow.envelope.anchor).ok, true);
+  }
+
+  const anchor = "/virtual/hermes-intelligent-ui/iui_bad1.json";
+  // Missing table columns/rows
+  assert.equal(
+    parseHermesEnvelope(
+      { schemaVersion: 1, anchor, payload: { widgetId: "iui_bad1", title: "Bad", mode: "native", native: { blocks: [{ type: "table" }] } } },
+      anchor,
+    ).ok,
+    false,
+  );
+  // Non-string text.content
+  assert.equal(
+    parseHermesEnvelope(
+      { schemaVersion: 1, anchor, payload: { widgetId: "iui_bad1", title: "Bad", mode: "native", native: { blocks: [{ type: "text", content: { x: 1 } }] } } },
+      anchor,
+    ).ok,
+    false,
+  );
+  // Oversized object (> 24 KiB)
+  assert.equal(
+    parseHermesEnvelope(
+      { schemaVersion: 1, anchor, payload: { widgetId: "iui_bad1", title: "Big", mode: "html", html: { code: `<div>${"a".repeat(26000)}</div>` } } },
+      anchor,
+    ).ok,
+    false,
+  );
+});
+
+test("formatIntelligentUiDraft preserves numeric precision and skips forbidden keys", () => {
+  const draft = formatIntelligentUiDraft({
+    title: "Estimator",
+    actionId: "apply",
+    actionLabel: "Apply",
+    state: { ratio: 0.123456, flag: true },
+    computed: { total: 42 },
+  });
+  assert.match(draft, /ratio: 0\.123456/);
+  assert.match(draft, /flag: Yes/);
+  assert.match(draft, /total: 42/);
+});

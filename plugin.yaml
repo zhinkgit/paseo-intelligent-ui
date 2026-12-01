@@ -1,0 +1,8 @@
+name: hermes-intelligent-ui
+version: "0.1.0"
+manifest_version: 2
+requires_hermes: ">=0.23.4"
+provides_tools: [render_intelligent_ui]
+provides_hooks: []
+description: "Render interactive native UI cards (flowcharts, calculators, comparisons, forms, accordions) and restricted zero-script HTML/SVG diagrams inline in HermesWeb and Android."
+author: zhink

@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "react"
+    ],
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": [
+    "./**/*.ts",
+    "./**/*.tsx",
+    "../envelope.ts",
+    "../../shared/constants.ts",
+    "../../shared/expr.ts",
+    "../../shared/schema.ts",
+    "../../shared/html-sandbox.ts",
+    "../../shared/draft-format.ts",
+    "../../shared/validate-lite.ts"
+  ]
+}

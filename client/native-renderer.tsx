@@ -1,0 +1,1147 @@
+import type { PluginTheme } from "@getpaseo/plugin";
+import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
+import { useMemo, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import {
+  type StateRecord,
+  computeDerivedValues,
+  computeNextStepperValue,
+  formatScalar,
+  interpolateTemplate,
+  resolveNumericValue,
+} from "../shared/expr";
+import type { NativeAction, NativeBlock, NativeControl, NativeUiDocument } from "../shared/schema";
+import { updateWidgetStateKey, useWidgetState } from "./store";
+
+export interface NativeRendererProps {
+  scopeKey: string;
+  doc: NativeUiDocument;
+  theme: PluginTheme;
+  compact: boolean;
+  onActionPress?: (payload: {
+    action: NativeAction;
+    state: StateRecord;
+    computed: Record<string, number | string>;
+  }) => void;
+}
+
+function getToneColor(
+  tone: "default" | "success" | "warning" | "danger" | undefined,
+  theme: PluginTheme,
+): string {
+  switch (tone) {
+    case "success":
+      return theme.colors.statusSuccess;
+    case "warning":
+      return theme.colors.statusWarning;
+    case "danger":
+      return theme.colors.statusDanger;
+    default:
+      return theme.colors.accent;
+  }
+}
+
+export function NativeRenderer({
+  scopeKey,
+  doc,
+  theme,
+  compact,
+  onActionPress,
+}: NativeRendererProps) {
+  const state = useWidgetState(scopeKey, doc.state);
+  const computed = useMemo(
+    () => computeDerivedValues(state, doc.computed),
+    [state, doc.computed],
+  );
+
+  const setKey = (key: string, value: string | number | boolean) => {
+    updateWidgetStateKey(scopeKey, doc.state, key, value);
+  };
+
+  return (
+    <View style={{ gap: compact ? 10 : 12 }}>
+      {doc.blocks.map((block, index) => (
+        <BlockView
+          key={`${block.type}-${index}`}
+          block={block}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+          onChange={setKey}
+        />
+      ))}
+
+      {doc.actions && doc.actions.length > 0 ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 8,
+            paddingTop: 4,
+          }}
+        >
+          {doc.actions.map((action) => {
+            const isPrimary = action.variant !== "secondary";
+            return (
+              <Pressable
+                key={action.id}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => onActionPress?.({ action, state, computed })}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: isPrimary ? theme.colors.accent : theme.colors.border,
+                  backgroundColor: isPrimary ? theme.colors.accent : theme.colors.surface2,
+                  opacity: pressed ? 0.8 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    color: isPrimary ? theme.colors.accentForeground : theme.colors.foreground,
+                    fontSize: 13,
+                    fontWeight: "600",
+                  }}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+interface BlockViewProps {
+  block: NativeBlock;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+  onChange: (key: string, value: string | number | boolean) => void;
+}
+
+function BlockView({ block, state, computed, theme, compact, onChange }: BlockViewProps) {
+  switch (block.type) {
+    case "stack": {
+      const isRow = block.direction === "row";
+      return (
+        <View
+          style={{
+            flexDirection: isRow ? "row" : "column",
+            flexWrap: isRow ? "wrap" : "nowrap",
+            gap: block.gap ?? (compact ? 8 : 10),
+          }}
+        >
+          {block.children.map((child, idx) => (
+            <View
+              key={`${child.type}-${idx}`}
+              style={isRow ? { flexGrow: 1, flexBasis: compact ? 130 : 150, minWidth: 120 } : undefined}
+            >
+              <BlockView
+                block={child}
+                state={state}
+                computed={computed}
+                theme={theme}
+                compact={compact}
+                onChange={onChange}
+              />
+            </View>
+          ))}
+        </View>
+      );
+    }
+
+    case "text": {
+      const text = interpolateTemplate(block.content, state, computed);
+      const variant = block.variant ?? "body";
+      const fontSize =
+        variant === "title" ? 16 : variant === "subtitle" ? 14 : variant === "muted" ? 12 : 13;
+      const fontWeight = variant === "title" || variant === "subtitle" ? "600" : "400";
+      const color =
+        variant === "muted" ? theme.colors.foregroundMuted : theme.colors.foreground;
+      return (
+        <Text
+          selectable
+          style={{
+            color,
+            fontSize,
+            fontWeight,
+            lineHeight: fontSize * 1.45,
+            fontFamily: variant === "mono" ? "monospace" : undefined,
+          }}
+        >
+          {text}
+        </Text>
+      );
+    }
+
+    case "metric": {
+      const valueText = interpolateTemplate(block.value, state, computed);
+      const deltaText = block.delta ? interpolateTemplate(block.delta, state, computed) : undefined;
+      const toneColor = getToneColor(block.tone, theme);
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            gap: 4,
+          }}
+        >
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "500" }}>
+            {block.label}
+          </Text>
+          <Text
+            selectable
+            style={{
+              color: block.tone && block.tone !== "default" ? toneColor : theme.colors.foreground,
+              fontSize: compact ? 18 : 20,
+              fontWeight: "700",
+            }}
+          >
+            {valueText}
+          </Text>
+          {deltaText ? (
+            <Text style={{ color: toneColor, fontSize: 11, fontWeight: "500" }}>{deltaText}</Text>
+          ) : null}
+        </View>
+      );
+    }
+
+    case "table": {
+      return (
+        <View
+          style={{
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            borderRadius: 8,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              backgroundColor: theme.colors.surface2,
+              borderBottomWidth: 1,
+              borderBottomColor: theme.colors.border,
+            }}
+          >
+            {block.columns.map((col, ci) => (
+              <View key={ci} style={{ flex: 1, paddingHorizontal: 8, paddingVertical: 6 }}>
+                <Text
+                  style={{
+                    color: theme.colors.foregroundMuted,
+                    fontSize: 12,
+                    fontWeight: "600",
+                  }}
+                >
+                  {col}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {block.rows.map((row, ri) => (
+            <View
+              key={ri}
+              style={{
+                flexDirection: "row",
+                backgroundColor: ri % 2 === 0 ? theme.colors.surface0 : theme.colors.surface1,
+                borderBottomWidth: ri < block.rows.length - 1 ? 1 : 0,
+                borderBottomColor: theme.colors.border,
+              }}
+            >
+              {block.columns.map((_, ci) => {
+                const rawCell = row[ci] ?? "";
+                return (
+                  <View key={ci} style={{ flex: 1, paddingHorizontal: 8, paddingVertical: 6 }}>
+                    <Text selectable style={{ color: theme.colors.foreground, fontSize: 12 }}>
+                      {interpolateTemplate(rawCell, state, computed)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      );
+    }
+
+    case "bar_chart": {
+      const numericValues = block.items.map((item) =>
+        Math.max(0, resolveNumericValue(item.value, state, computed)),
+      );
+      const computedMax = Math.max(1, ...numericValues);
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            gap: 10,
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const val = numericValues[idx];
+            const denom = item.max && item.max > 0 ? item.max : computedMax;
+            const pct = Math.min(100, Math.max(0, (val / denom) * 100));
+            const labelVal = item.displayValue
+              ? interpolateTemplate(item.displayValue, state, computed)
+              : formatScalar(val);
+            const barColor = getToneColor(item.tone, theme);
+            return (
+              <View key={`${item.label}-${idx}`} style={{ gap: 4 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                  <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+                    {item.label}
+                  </Text>
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                    {labelVal}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: theme.colors.surface2,
+                    overflow: "hidden",
+                  }}
+                >
+                  <View
+                    style={{
+                      height: "100%",
+                      width: `${pct}%`,
+                      borderRadius: 4,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+    }
+
+    case "tabs":
+      return (
+        <TabsBlockView
+          items={block.items}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+          onChange={onChange}
+        />
+      );
+
+    case "steps":
+      return (
+        <View style={{ gap: 8 }}>
+          {block.items.map((step, idx) => {
+            const dotColor =
+              step.status === "done"
+                ? theme.colors.statusSuccess
+                : step.status === "active"
+                  ? theme.colors.accent
+                  : step.status === "error"
+                    ? theme.colors.statusDanger
+                    : theme.colors.border;
+            const iconName =
+              step.status === "done"
+                ? "Check"
+                : step.status === "error"
+                  ? "X"
+                  : step.status === "active"
+                    ? "CircleDot"
+                    : "Circle";
+            return (
+              <View
+                key={`${step.title}-${idx}`}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  padding: 8,
+                  borderRadius: 8,
+                  backgroundColor: theme.colors.surface1,
+                  borderWidth: 1,
+                  borderColor:
+                    step.status === "active" ? theme.colors.accent : theme.colors.border,
+                }}
+              >
+                <View style={{ paddingTop: 2 }}>
+                  <Icon name={iconName} size={14} color={dotColor} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
+                    {step.title}
+                  </Text>
+                  {step.description ? (
+                    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                      {interpolateTemplate(step.description, state, computed)}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+
+    case "controls":
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            gap: 12,
+          }}
+        >
+          {block.items.map((control, idx) => (
+            <ControlRow
+              key={`${control.bind}-${idx}`}
+              control={control}
+              state={state}
+              theme={theme}
+              onChange={onChange}
+            />
+          ))}
+        </View>
+      );
+
+    case "flow":
+      return (
+        <View style={{ gap: 6 }}>
+          {block.layers.map((layer, layerIdx) => {
+            const prevLayer = layerIdx > 0 ? block.layers[layerIdx - 1] : null;
+            const connector =
+              layer.connector ??
+              (prevLayer && prevLayer.nodes.length > 1 && prevLayer.nodes.length === layer.nodes.length
+                ? "parallel"
+                : "single");
+            const arrowCount =
+              connector === "parallel"
+                ? Math.max(layer.nodes.length, prevLayer?.nodes.length ?? 1)
+                : 1;
+            const isSingleNode = layer.nodes.length === 1;
+
+            return (
+              <View key={layerIdx} style={{ gap: 6 }}>
+                {layerIdx > 0 && connector !== "none" ? (
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    {Array.from({ length: arrowCount }).map((_, ai) => (
+                      <View key={ai} style={{ flex: 1, alignItems: "center", paddingVertical: 1 }}>
+                        <Icon name="ArrowDown" size={14} color={theme.colors.foregroundMuted} />
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {layer.nodes.map((node, nodeIdx) => {
+                    const isMutedBg = node.tone === "muted" || (isSingleNode && !node.tone);
+                    const accentColor =
+                      node.tone === "accent"
+                        ? theme.colors.accent
+                        : node.tone === "success"
+                          ? theme.colors.statusSuccess
+                          : node.tone === "warning"
+                            ? theme.colors.statusWarning
+                            : node.tone === "danger"
+                              ? theme.colors.statusDanger
+                              : theme.colors.border;
+
+                    return (
+                      <View
+                        key={nodeIdx}
+                        style={{
+                          flex: 1,
+                          paddingHorizontal: isSingleNode ? 14 : compact ? 8 : 10,
+                          paddingVertical: isSingleNode ? 13 : 10,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: accentColor,
+                          backgroundColor: isMutedBg ? theme.colors.surface1 : theme.colors.surface0,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 4,
+                        }}
+                      >
+                        {node.icon ? (
+                          <Icon
+                            name={node.icon}
+                            size={compact ? 16 : 18}
+                            color={
+                              node.tone && node.tone !== "default" && node.tone !== "muted"
+                                ? accentColor
+                                : theme.colors.foreground
+                            }
+                          />
+                        ) : null}
+                        <Text
+                          selectable
+                          style={{
+                            color: theme.colors.foreground,
+                            fontSize: isSingleNode ? (compact ? 14 : 15) : compact ? 12 : 13,
+                            fontWeight: "700",
+                            textAlign: "center",
+                          }}
+                        >
+                          {interpolateTemplate(node.title, state, computed)}
+                        </Text>
+                        {node.subtitle ? (
+                          <Text
+                            selectable
+                            style={{
+                              color: theme.colors.foregroundMuted,
+                              fontSize: compact ? 11 : 12,
+                              textAlign: "center",
+                              lineHeight: compact ? 15 : 17,
+                            }}
+                          >
+                            {interpolateTemplate(node.subtitle, state, computed)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+
+    case "callout": {
+      const toneColor =
+        block.tone === "success"
+          ? theme.colors.statusSuccess
+          : block.tone === "warning"
+            ? theme.colors.statusWarning
+            : block.tone === "danger"
+              ? theme.colors.statusDanger
+              : theme.colors.accent;
+      const defaultIcon =
+        block.tone === "success"
+          ? "CheckCircle2"
+          : block.tone === "warning"
+            ? "AlertTriangle"
+            : block.tone === "danger"
+              ? "XCircle"
+              : "Info";
+      return (
+        <View
+          style={{
+            flexDirection: "row",
+            gap: 10,
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            borderLeftWidth: 3,
+            borderLeftColor: toneColor,
+          }}
+        >
+          <View style={{ paddingTop: 1 }}>
+            <Icon name={block.icon ?? defaultIcon} size={16} color={toneColor} />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            {block.title ? (
+              <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "700" }}>
+                {interpolateTemplate(block.title, state, computed)}
+              </Text>
+            ) : null}
+            <Text selectable style={{ color: theme.colors.foreground, fontSize: 12, lineHeight: 18 }}>
+              {interpolateTemplate(block.content, state, computed)}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    case "kv":
+      return (
+        <View
+          style={{
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface1,
+            overflow: "hidden",
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const toneColor = getToneColor(item.tone, theme);
+            return (
+              <View
+                key={`${item.label}-${idx}`}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  borderBottomWidth: idx < block.items.length - 1 ? 1 : 0,
+                  borderBottomColor: theme.colors.border,
+                }}
+              >
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 1 }}>
+                  {item.label}
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
+                  <Text
+                    selectable
+                    style={{
+                      color:
+                        item.tone && item.tone !== "default" ? toneColor : theme.colors.foreground,
+                      fontSize: 12,
+                      fontWeight: "600",
+                      textAlign: "right",
+                    }}
+                  >
+                    {interpolateTemplate(item.value, state, computed)}
+                  </Text>
+                  {item.badge ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: theme.colors.surface2,
+                        borderWidth: 1,
+                        borderColor: theme.colors.border,
+                      }}
+                    >
+                      <Text style={{ color: toneColor, fontSize: 10, fontWeight: "600" }}>
+                        {interpolateTemplate(item.badge, state, computed)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+
+    case "comparison":
+      return (
+        <View
+          style={{
+            flexDirection: compact ? "column" : "row",
+            flexWrap: compact ? "nowrap" : "wrap",
+            gap: 10,
+          }}
+        >
+          {block.items.map((item, idx) => (
+            <View
+              key={`${item.title}-${idx}`}
+              style={{
+                flexGrow: compact ? 0 : 1,
+                flexBasis: compact ? undefined : 200,
+                padding: 12,
+                borderRadius: 12,
+                backgroundColor: theme.colors.surface1,
+                borderWidth: item.highlight ? 1.5 : 1,
+                borderColor: item.highlight ? theme.colors.accent : theme.colors.border,
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700", flex: 1 }}>
+                  {interpolateTemplate(item.title, state, computed)}
+                </Text>
+                {item.badge ? (
+                  <View
+                    style={{
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: item.highlight ? theme.colors.accent : theme.colors.surface2,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: item.highlight
+                          ? theme.colors.accentForeground
+                          : theme.colors.foregroundMuted,
+                        fontSize: 10,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {interpolateTemplate(item.badge, state, computed)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {item.subtitle ? (
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                  {interpolateTemplate(item.subtitle, state, computed)}
+                </Text>
+              ) : null}
+
+              {item.pros && item.pros.length > 0 ? (
+                <View style={{ gap: 4 }}>
+                  {item.pros.map((pro, pi) => (
+                    <View key={pi} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                      <View style={{ paddingTop: 2 }}>
+                        <Icon name="Check" size={12} color={theme.colors.statusSuccess} />
+                      </View>
+                      <Text selectable style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>
+                        {interpolateTemplate(pro, state, computed)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {item.cons && item.cons.length > 0 ? (
+                <View style={{ gap: 4 }}>
+                  {item.cons.map((con, ci) => (
+                    <View key={ci} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                      <View style={{ paddingTop: 2 }}>
+                        <Icon name="Minus" size={12} color={theme.colors.statusDanger} />
+                      </View>
+                      <Text selectable style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                        {interpolateTemplate(con, state, computed)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {item.footer ? (
+                <View
+                  style={{
+                    paddingTop: 6,
+                    borderTopWidth: 1,
+                    borderTopColor: theme.colors.border,
+                  }}
+                >
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>
+                    {interpolateTemplate(item.footer, state, computed)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      );
+
+    case "accordion":
+      return (
+        <AccordionBlockView
+          items={block.items}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+          onChange={onChange}
+        />
+      );
+  }
+}
+
+function AccordionBlockView({
+  items,
+  state,
+  computed,
+  theme,
+  compact,
+  onChange,
+}: {
+  items: Array<{
+    id: string;
+    title: string;
+    badge?: string;
+    defaultOpen?: boolean;
+    children: NativeBlock[];
+  }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+  onChange: (key: string, value: string | number | boolean) => void;
+}) {
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const item of items) {
+      if (item.defaultOpen) init[item.id] = true;
+    }
+    return init;
+  });
+
+  const toggle = (id: string) => {
+    setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  return (
+    <View style={{ gap: 8 }}>
+      {items.map((item) => {
+        const isOpen = openIds[item.id] === true;
+        return (
+          <View
+            key={item.id}
+            style={{
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface1,
+              overflow: "hidden",
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isOpen }}
+              onPress={() => toggle(item.id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Icon
+                  name={isOpen ? "ChevronDown" : "ChevronRight"}
+                  size={15}
+                  color={theme.colors.foregroundMuted}
+                />
+                <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }}>
+                  {interpolateTemplate(item.title, state, computed)}
+                </Text>
+              </View>
+              {item.badge ? (
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                    backgroundColor: theme.colors.surface2,
+                  }}
+                >
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10, fontWeight: "600" }}>
+                    {interpolateTemplate(item.badge, state, computed)}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+            {isOpen ? (
+              <View
+                style={{
+                  padding: compact ? 10 : 12,
+                  borderTopWidth: 1,
+                  borderTopColor: theme.colors.border,
+                  backgroundColor: theme.colors.surface0,
+                  gap: 8,
+                }}
+              >
+                {item.children.map((child, idx) => (
+                  <BlockView
+                    key={`${item.id}-${child.type}-${idx}`}
+                    block={child}
+                    state={state}
+                    computed={computed}
+                    theme={theme}
+                    compact={compact}
+                    onChange={onChange}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function TabsBlockView({
+  items,
+  state,
+  computed,
+  theme,
+  compact,
+  onChange,
+}: {
+  items: Array<{ id: string; label: string; children: NativeBlock[] }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+  onChange: (key: string, value: string | number | boolean) => void;
+}) {
+  const [activeId, setActiveId] = useState(items[0]?.id ?? "");
+  const activeTab = items.find((t) => t.id === activeId) ?? items[0];
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {items.map((tab) => {
+          const isActive = tab.id === activeTab?.id;
+          return (
+            <Pressable
+              key={tab.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              onPress={() => setActiveId(tab.id)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: isActive ? theme.colors.accent : theme.colors.border,
+                backgroundColor: isActive ? theme.colors.accent : theme.colors.surface2,
+              }}
+            >
+              <Text
+                style={{
+                  color: isActive ? theme.colors.accentForeground : theme.colors.foreground,
+                  fontSize: 12,
+                  fontWeight: "600",
+                }}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {activeTab ? (
+        <View style={{ gap: 8 }}>
+          {activeTab.children.map((child, idx) => (
+            <BlockView
+              key={`${activeTab.id}-${child.type}-${idx}`}
+              block={child}
+              state={state}
+              computed={computed}
+              theme={theme}
+              compact={compact}
+              onChange={onChange}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function ControlRow({
+  control,
+  state,
+  theme,
+  onChange,
+}: {
+  control: NativeControl;
+  state: StateRecord;
+  theme: PluginTheme;
+  onChange: (key: string, value: string | number | boolean) => void;
+}) {
+  switch (control.kind) {
+    case "stepper": {
+      const current = typeof state[control.bind] === "number" ? (state[control.bind] as number) : control.min;
+      const pct = Math.min(100, Math.max(0, ((current - control.min) / (control.max - control.min)) * 100));
+      const update = (deltaSteps: number) => {
+        const next = computeNextStepperValue(current, deltaSteps, control.min, control.max, control.step);
+        onChange(control.bind, next);
+      };
+      return (
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+              {control.label}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Decrease ${control.label}`}
+                onPress={() => update(-1)}
+                style={({ pressed }) => ({
+                  width: 26,
+                  height: 26,
+                  borderRadius: 6,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: theme.colors.surface2,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Icon name="Minus" size={13} color={theme.colors.foreground} />
+              </Pressable>
+              <Text
+                style={{
+                  color: theme.colors.foreground,
+                  fontSize: 12,
+                  fontWeight: "600",
+                  minWidth: 56,
+                  textAlign: "center",
+                }}
+              >
+                {formatScalar(current)}
+                {control.unit ? ` ${control.unit}` : ""}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Increase ${control.label}`}
+                onPress={() => update(1)}
+                style={({ pressed }) => ({
+                  width: 26,
+                  height: 26,
+                  borderRadius: 6,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: theme.colors.surface2,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Icon name="Plus" size={13} color={theme.colors.foreground} />
+              </Pressable>
+            </View>
+          </View>
+          <View
+            style={{
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: theme.colors.surface2,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: "100%",
+                width: `${pct}%`,
+                backgroundColor: theme.colors.accent,
+                borderRadius: 3,
+              }}
+            />
+          </View>
+        </View>
+      );
+    }
+
+    case "toggle": {
+      const value = state[control.bind] === true;
+      return (
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+            {control.label}
+          </Text>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: value }}
+            onPress={() => onChange(control.bind, !value)}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: value ? theme.colors.accent : theme.colors.border,
+              backgroundColor: value ? theme.colors.accent : theme.colors.surface2,
+            }}
+          >
+            <Text
+              style={{
+                color: value ? theme.colors.accentForeground : theme.colors.foregroundMuted,
+                fontSize: 11,
+                fontWeight: "600",
+              }}
+            >
+              {value ? "已开启" : "已关闭"}
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    case "select": {
+      const current = typeof state[control.bind] === "string" ? (state[control.bind] as string) : "";
+      return (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+            {control.label}
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {control.options.map((opt) => {
+              const selected = current === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => onChange(control.bind, opt.value)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: selected ? theme.colors.accent : theme.colors.border,
+                    backgroundColor: selected ? theme.colors.accent : theme.colors.surface2,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected ? theme.colors.accentForeground : theme.colors.foreground,
+                      fontSize: 12,
+                      fontWeight: selected ? "600" : "400",
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      );
+    }
+
+    case "text_input": {
+      const current = typeof state[control.bind] === "string" ? (state[control.bind] as string) : "";
+      return (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "500" }}>
+            {control.label}
+          </Text>
+          <TextInput
+            value={current}
+            placeholder={control.placeholder}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            onChangeText={(text) => onChange(control.bind, text.slice(0, 200))}
+            style={{
+              color: theme.colors.foreground,
+              backgroundColor: theme.colors.surface0,
+              borderColor: theme.colors.border,
+              borderWidth: 1,
+              borderRadius: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              fontSize: 12,
+            }}
+          />
+        </View>
+      );
+    }
+  }
+}
