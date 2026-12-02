@@ -12,6 +12,7 @@ import type {
   NativeAction,
   NativeBlock,
   NativeControl,
+  NativeTreeNode,
   NativeUiDocument,
 } from "../../shared/schema";
 
@@ -675,7 +676,444 @@ function DomBlockView({ block, state, computed, onChange }: DomBlockViewProps) {
           onChange={onChange}
         />
       );
+
+    case "walkthrough":
+      return (
+        <DomWalkthroughView steps={block.steps} state={state} computed={computed} />
+      );
+
+    case "checklist":
+      return (
+        <DomChecklistView
+          title={block.title}
+          items={block.items}
+          state={state}
+          computed={computed}
+        />
+      );
+
+    case "tree":
+      return <DomTreeView nodes={block.nodes} state={state} computed={computed} />;
+
+    case "progress":
+      return (
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 10,
+            background: T.bg1,
+            border: `1px solid ${T.border}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const rawVal = Math.max(0, resolveNumericValue(item.value, state, computed));
+            const maxVal = item.max && item.max > 0 ? item.max : 100;
+            const pct = Math.min(100, Math.max(0, (rawVal / maxVal) * 100));
+            const color = toneColor(item.tone);
+            return (
+              <div key={`${item.label}-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ color: T.fg, fontSize: 12, fontWeight: 600 }}>
+                    {interpolateTemplate(item.label, state, computed)}
+                  </span>
+                  <span style={{ color, fontSize: 13, fontWeight: 700 }}>
+                    {formatScalar(rawVal)}
+                    {item.unit ? ` ${item.unit}` : item.max ? ` / ${formatScalar(maxVal)}` : "%"}
+                    {" "}({Math.round(pct)}%)
+                  </span>
+                </div>
+                <div style={{ height: 10, borderRadius: 999, background: T.bg2, overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${pct}%`,
+                      borderRadius: 999,
+                      background: color,
+                      transition: "width 140ms ease",
+                    }}
+                  />
+                </div>
+                {item.note ? (
+                  <div style={{ color: T.fgMuted, fontSize: 11 }}>
+                    {interpolateTemplate(item.note, state, computed)}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      );
   }
+}
+
+function DomWalkthroughView({
+  steps,
+  state,
+  computed,
+}: {
+  steps: Array<{
+    title: string;
+    summary: string;
+    detail?: string;
+    badge?: string;
+    tone?: "default" | "success" | "warning" | "danger";
+  }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+}) {
+  const [index, setIndex] = useState(0);
+  const safeIndex = Math.min(steps.length - 1, Math.max(0, index));
+  const current = steps[safeIndex];
+  const color = toneColor(current?.tone);
+  const pct = ((safeIndex + 1) / Math.max(1, steps.length)) * 100;
+
+  return (
+    <div
+      style={{
+        borderRadius: 12,
+        border: `1px solid ${T.border}`,
+        background: T.bg1,
+        overflow: "hidden",
+      }}
+    >
+      <div style={{ height: 4, background: T.bg2 }}>
+        <div style={{ height: "100%", width: `${pct}%`, background: color, transition: "width 150ms ease" }} />
+      </div>
+      <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {steps.map((s, i) => {
+            const active = i === safeIndex;
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-label={`Step ${i + 1}: ${s.title}`}
+                onClick={() => setIndex(i)}
+                style={{
+                  minWidth: 26,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 999,
+                  border: `1px solid ${active ? color : T.border}`,
+                  background: active ? color : T.bg2,
+                  color: active ? T.accentFg : T.fgMuted,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {i + 1}
+              </button>
+            );
+          })}
+          <span style={{ color: T.fgMuted, fontSize: 11, marginLeft: "auto" }}>
+            第 {safeIndex + 1} / {steps.length} 步
+          </span>
+        </div>
+
+        {current ? (
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 10,
+              background: T.bg0,
+              border: `1px solid ${T.border}`,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ color: T.fg, fontSize: 14, fontWeight: 700 }}>
+                {interpolateTemplate(current.title, state, computed)}
+              </span>
+              {current.badge ? (
+                <span
+                  style={{
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    background: T.bg2,
+                    color,
+                    fontSize: 10,
+                    fontWeight: 700,
+                  }}
+                >
+                  {interpolateTemplate(current.badge, state, computed)}
+                </span>
+              ) : null}
+            </div>
+            <div style={{ color: T.fg, fontSize: 13, lineHeight: 1.5 }}>
+              {interpolateTemplate(current.summary, state, computed)}
+            </div>
+            {current.detail ? (
+              <div style={{ color: T.fgMuted, fontSize: 12, lineHeight: 1.5 }}>
+                {interpolateTemplate(current.detail, state, computed)}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+          <button
+            type="button"
+            disabled={safeIndex <= 0}
+            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 8,
+              border: `1px solid ${T.border}`,
+              background: T.bg2,
+              color: T.fg,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: safeIndex <= 0 ? "default" : "pointer",
+              opacity: safeIndex <= 0 ? 0.45 : 1,
+            }}
+          >
+            ← 上一步
+          </button>
+          <button
+            type="button"
+            disabled={safeIndex >= steps.length - 1}
+            onClick={() => setIndex((i) => Math.min(steps.length - 1, i + 1))}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 8,
+              border: `1px solid ${safeIndex >= steps.length - 1 ? T.border : color}`,
+              background: safeIndex >= steps.length - 1 ? T.bg2 : color,
+              color: safeIndex >= steps.length - 1 ? T.fgMuted : T.accentFg,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: safeIndex >= steps.length - 1 ? "default" : "pointer",
+              opacity: safeIndex >= steps.length - 1 ? 0.45 : 1,
+            }}
+          >
+            下一步 →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DomChecklistView({
+  title,
+  items,
+  state,
+  computed,
+}: {
+  title?: string;
+  items: Array<{ id: string; label: string; note?: string; checked?: boolean }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+}) {
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const item of items) {
+      init[item.id] = item.checked === true;
+    }
+    return init;
+  });
+
+  const doneCount = items.filter((item) => checkedMap[item.id] === true).length;
+  const pct = Math.round((doneCount / Math.max(1, items.length)) * 100);
+
+  return (
+    <div
+      style={{
+        padding: 12,
+        borderRadius: 10,
+        background: T.bg1,
+        border: `1px solid ${T.border}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <span style={{ color: T.fg, fontSize: 13, fontWeight: 700 }}>
+            {title ? interpolateTemplate(title, state, computed) : "检查清单"}
+          </span>
+          <span style={{ color: T.success, fontSize: 12, fontWeight: 700 }}>
+            {doneCount} / {items.length} ({pct}%)
+          </span>
+        </div>
+        <div style={{ height: 6, borderRadius: 3, background: T.bg2, overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: T.success, transition: "width 140ms ease" }} />
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {items.map((item) => {
+          const isChecked = checkedMap[item.id] === true;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="checkbox"
+              aria-checked={isChecked}
+              onClick={() => setCheckedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 10,
+                padding: 8,
+                borderRadius: 8,
+                background: T.bg0,
+                border: `1px solid ${isChecked ? T.success : T.border}`,
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+            >
+              <span
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 4,
+                  marginTop: 1,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: `1px solid ${isChecked ? T.success : T.border}`,
+                  background: isChecked ? T.success : T.bg2,
+                  color: T.accentFg,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+              >
+                {isChecked ? "✓" : ""}
+              </span>
+              <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+                <span
+                  style={{
+                    color: isChecked ? T.fgMuted : T.fg,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    textDecoration: isChecked ? "line-through" : "none",
+                  }}
+                >
+                  {interpolateTemplate(item.label, state, computed)}
+                </span>
+                {item.note ? (
+                  <span style={{ color: T.fgMuted, fontSize: 11 }}>
+                    {interpolateTemplate(item.note, state, computed)}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DomTreeView({
+  nodes,
+  state,
+  computed,
+}: {
+  nodes: NativeTreeNode[];
+  state: StateRecord;
+  computed: Record<string, number | string>;
+}) {
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    const walk = (list: NativeTreeNode[], depth: number) => {
+      for (const n of list) {
+        if (n.children && n.children.length > 0) {
+          init[n.id] = n.defaultOpen ?? depth === 0;
+          walk(n.children, depth + 1);
+        }
+      }
+    };
+    walk(nodes, 0);
+    return init;
+  });
+
+  const renderNodes = (list: NativeTreeNode[], depth: number) =>
+    list.map((node) => {
+      const hasChildren = Boolean(node.children && node.children.length > 0);
+      const isOpen = openMap[node.id] === true;
+      return (
+        <div key={node.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <button
+            type="button"
+            disabled={!hasChildren}
+            onClick={() => {
+              if (!hasChildren) return;
+              setOpenMap((prev) => ({ ...prev, [node.id]: !prev[node.id] }));
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "5px 8px",
+              marginLeft: depth * 16,
+              borderRadius: 6,
+              border: "none",
+              borderLeft: depth > 0 ? `1px solid ${T.border}` : "none",
+              background: depth === 0 ? T.bg0 : "transparent",
+              textAlign: "left",
+              cursor: hasChildren ? "pointer" : "default",
+            }}
+          >
+            <span style={{ color: T.fgMuted, fontSize: 11, width: 12, textAlign: "center" }}>
+              {hasChildren ? (isOpen ? "▾" : "▸") : "•"}
+            </span>
+            <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 1 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: T.fg, fontSize: 12, fontWeight: hasChildren ? 600 : 400 }}>
+                  {interpolateTemplate(node.label, state, computed)}
+                </span>
+                {node.badge ? (
+                  <span
+                    style={{
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: T.bg2,
+                      color: T.accent,
+                      fontSize: 10,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {interpolateTemplate(node.badge, state, computed)}
+                  </span>
+                ) : null}
+              </span>
+              {node.note ? (
+                <span style={{ color: T.fgMuted, fontSize: 11 }}>
+                  {interpolateTemplate(node.note, state, computed)}
+                </span>
+              ) : null}
+            </span>
+          </button>
+          {hasChildren && isOpen && node.children ? renderNodes(node.children, depth + 1) : null}
+        </div>
+      );
+    });
+
+  return (
+    <div
+      style={{
+        padding: 10,
+        borderRadius: 10,
+        background: T.bg1,
+        border: `1px solid ${T.border}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+      }}
+    >
+      {renderNodes(nodes, 0)}
+    </div>
+  );
 }
 
 function DomTabsView({

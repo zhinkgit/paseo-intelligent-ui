@@ -10,7 +10,13 @@ import {
   interpolateTemplate,
   resolveNumericValue,
 } from "../shared/expr";
-import type { NativeAction, NativeBlock, NativeControl, NativeUiDocument } from "../shared/schema";
+import type {
+  NativeAction,
+  NativeBlock,
+  NativeControl,
+  NativeTreeNode,
+  NativeUiDocument,
+} from "../shared/schema";
 import { updateWidgetStateKey, useWidgetState } from "./store";
 
 export interface NativeRendererProps {
@@ -755,7 +761,518 @@ function BlockView({ block, state, computed, theme, compact, onChange }: BlockVi
           onChange={onChange}
         />
       );
+
+    case "walkthrough":
+      return (
+        <WalkthroughBlockView
+          steps={block.steps}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+        />
+      );
+
+    case "checklist":
+      return (
+        <ChecklistBlockView
+          title={block.title}
+          items={block.items}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+        />
+      );
+
+    case "tree":
+      return (
+        <TreeBlockView
+          nodes={block.nodes}
+          state={state}
+          computed={computed}
+          theme={theme}
+          compact={compact}
+        />
+      );
+
+    case "progress":
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            gap: 12,
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const rawVal = Math.max(0, resolveNumericValue(item.value, state, computed));
+            const maxVal = item.max && item.max > 0 ? item.max : 100;
+            const pct = Math.min(100, Math.max(0, (rawVal / maxVal) * 100));
+            const color = getToneColor(item.tone, theme);
+            return (
+              <View key={`${item.label}-${idx}`} style={{ gap: 5 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "600", flex: 1 }}>
+                    {interpolateTemplate(item.label, state, computed)}
+                  </Text>
+                  <Text style={{ color, fontSize: 13, fontWeight: "700" }}>
+                    {formatScalar(rawVal)}
+                    {item.unit ? ` ${item.unit}` : item.max ? ` / ${formatScalar(maxVal)}` : "%"}
+                    {" "}({Math.round(pct)}%)
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    height: 10,
+                    borderRadius: 999,
+                    backgroundColor: theme.colors.surface2,
+                    overflow: "hidden",
+                  }}
+                >
+                  <View
+                    style={{
+                      height: "100%",
+                      width: `${pct}%`,
+                      borderRadius: 999,
+                      backgroundColor: color,
+                    }}
+                  />
+                </View>
+                {item.note ? (
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+                    {interpolateTemplate(item.note, state, computed)}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      );
   }
+}
+
+function WalkthroughBlockView({
+  steps,
+  state,
+  computed,
+  theme,
+  compact,
+}: {
+  steps: Array<{
+    title: string;
+    summary: string;
+    detail?: string;
+    badge?: string;
+    tone?: "default" | "success" | "warning" | "danger";
+  }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+}) {
+  const [index, setIndex] = useState(0);
+  const safeIndex = Math.min(steps.length - 1, Math.max(0, index));
+  const current = steps[safeIndex];
+  const color = getToneColor(current?.tone, theme);
+  const pct = ((safeIndex + 1) / Math.max(1, steps.length)) * 100;
+
+  return (
+    <View
+      style={{
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        overflow: "hidden",
+      }}
+    >
+      <View style={{ height: 4, backgroundColor: theme.colors.surface2 }}>
+        <View style={{ height: "100%", width: `${pct}%`, backgroundColor: color }} />
+      </View>
+
+      <View style={{ padding: compact ? 10 : 12, gap: 10 }}>
+        {/* Step selector pills */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {steps.map((s, i) => {
+            const active = i === safeIndex;
+            return (
+              <Pressable
+                key={i}
+                accessibilityRole="button"
+                accessibilityLabel={`Step ${i + 1}: ${s.title}`}
+                onPress={() => setIndex(i)}
+                style={{
+                  minWidth: 26,
+                  height: 24,
+                  paddingHorizontal: 8,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 1,
+                  borderColor: active ? color : theme.colors.border,
+                  backgroundColor: active ? color : theme.colors.surface2,
+                }}
+              >
+                <Text
+                  style={{
+                    color: active ? theme.colors.accentForeground : theme.colors.foregroundMuted,
+                    fontSize: 11,
+                    fontWeight: "700",
+                  }}
+                >
+                  {i + 1}
+                </Text>
+              </Pressable>
+            );
+          })}
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, marginLeft: "auto" }}>
+            第 {safeIndex + 1} / {steps.length} 步
+          </Text>
+        </View>
+
+        {/* Active step content */}
+        {current ? (
+          <View
+            style={{
+              padding: compact ? 10 : 12,
+              borderRadius: 10,
+              backgroundColor: theme.colors.surface0,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              gap: 6,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700", flex: 1 }}>
+                {interpolateTemplate(current.title, state, computed)}
+              </Text>
+              {current.badge ? (
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                    backgroundColor: theme.colors.surface2,
+                  }}
+                >
+                  <Text style={{ color, fontSize: 10, fontWeight: "700" }}>
+                    {interpolateTemplate(current.badge, state, computed)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text selectable style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 19 }}>
+              {interpolateTemplate(current.summary, state, computed)}
+            </Text>
+            {current.detail ? (
+              <Text selectable style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>
+                {interpolateTemplate(current.detail, state, computed)}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Prev / Next controls */}
+        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={safeIndex <= 0}
+            onPress={() => setIndex((i) => Math.max(0, i - 1))}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
+              opacity: safeIndex <= 0 ? 0.45 : 1,
+            }}
+          >
+            <Icon name="ChevronLeft" size={14} color={theme.colors.foreground} />
+            <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "600" }}>上一步</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={safeIndex >= steps.length - 1}
+            onPress={() => setIndex((i) => Math.min(steps.length - 1, i + 1))}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: safeIndex >= steps.length - 1 ? theme.colors.border : color,
+              backgroundColor: safeIndex >= steps.length - 1 ? theme.colors.surface2 : color,
+              opacity: safeIndex >= steps.length - 1 ? 0.45 : 1,
+            }}
+          >
+            <Text
+              style={{
+                color:
+                  safeIndex >= steps.length - 1
+                    ? theme.colors.foregroundMuted
+                    : theme.colors.accentForeground,
+                fontSize: 12,
+                fontWeight: "600",
+              }}
+            >
+              下一步
+            </Text>
+            <Icon
+              name="ChevronRight"
+              size={14}
+              color={
+                safeIndex >= steps.length - 1
+                  ? theme.colors.foregroundMuted
+                  : theme.colors.accentForeground
+              }
+            />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function ChecklistBlockView({
+  title,
+  items,
+  state,
+  computed,
+  theme,
+  compact,
+}: {
+  title?: string;
+  items: Array<{ id: string; label: string; note?: string; checked?: boolean }>;
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+}) {
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const item of items) {
+      init[item.id] = item.checked === true;
+    }
+    return init;
+  });
+
+  const doneCount = items.filter((item) => checkedMap[item.id] === true).length;
+  const pct = Math.round((doneCount / Math.max(1, items.length)) * 100);
+
+  return (
+    <View
+      style={{
+        padding: compact ? 10 : 12,
+        borderRadius: 10,
+        backgroundColor: theme.colors.surface1,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        gap: 10,
+      }}
+    >
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "700", flex: 1 }}>
+            {title ? interpolateTemplate(title, state, computed) : "检查清单"}
+          </Text>
+          <Text style={{ color: theme.colors.statusSuccess, fontSize: 12, fontWeight: "700" }}>
+            {doneCount} / {items.length} ({pct}%)
+          </Text>
+        </View>
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.colors.surface2, overflow: "hidden" }}>
+          <View
+            style={{
+              height: "100%",
+              width: `${pct}%`,
+              borderRadius: 3,
+              backgroundColor: theme.colors.statusSuccess,
+            }}
+          />
+        </View>
+      </View>
+
+      <View style={{ gap: 6 }}>
+        {items.map((item) => {
+          const isChecked = checkedMap[item.id] === true;
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: isChecked }}
+              onPress={() =>
+                setCheckedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-start",
+                gap: 10,
+                padding: 8,
+                borderRadius: 8,
+                backgroundColor: theme.colors.surface0,
+                borderWidth: 1,
+                borderColor: isChecked ? theme.colors.statusSuccess : theme.colors.border,
+              }}
+            >
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 4,
+                  marginTop: 1,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 1,
+                  borderColor: isChecked ? theme.colors.statusSuccess : theme.colors.border,
+                  backgroundColor: isChecked ? theme.colors.statusSuccess : theme.colors.surface2,
+                }}
+              >
+                {isChecked ? <Icon name="Check" size={12} color={theme.colors.accentForeground} /> : null}
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text
+                  style={{
+                    color: isChecked ? theme.colors.foregroundMuted : theme.colors.foreground,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    textDecorationLine: isChecked ? "line-through" : "none",
+                  }}
+                >
+                  {interpolateTemplate(item.label, state, computed)}
+                </Text>
+                {item.note ? (
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+                    {interpolateTemplate(item.note, state, computed)}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function TreeBlockView({
+  nodes,
+  state,
+  computed,
+  theme,
+  compact,
+}: {
+  nodes: NativeTreeNode[];
+  state: StateRecord;
+  computed: Record<string, number | string>;
+  theme: PluginTheme;
+  compact: boolean;
+}) {
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    const walk = (list: NativeTreeNode[], depth: number) => {
+      for (const n of list) {
+        if (n.children && n.children.length > 0) {
+          init[n.id] = n.defaultOpen ?? depth === 0;
+          walk(n.children, depth + 1);
+        }
+      }
+    };
+    walk(nodes, 0);
+    return init;
+  });
+
+  const renderNodes = (list: NativeTreeNode[], depth: number) =>
+    list.map((node) => {
+      const hasChildren = Boolean(node.children && node.children.length > 0);
+      const isOpen = openMap[node.id] === true;
+      return (
+        <View key={node.id} style={{ gap: 4 }}>
+          <Pressable
+            disabled={!hasChildren}
+            onPress={() => {
+              if (!hasChildren) return;
+              setOpenMap((prev) => ({ ...prev, [node.id]: !prev[node.id] }));
+            }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingVertical: 5,
+              paddingHorizontal: 8,
+              marginLeft: depth * (compact ? 12 : 16),
+              borderRadius: 6,
+              backgroundColor: depth === 0 ? theme.colors.surface0 : "transparent",
+              borderLeftWidth: depth > 0 ? 1 : 0,
+              borderLeftColor: theme.colors.border,
+            }}
+          >
+            <Icon
+              name={hasChildren ? (isOpen ? "ChevronDown" : "ChevronRight") : "Dot"}
+              size={14}
+              color={theme.colors.foregroundMuted}
+            />
+            <View style={{ flex: 1, gap: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <Text
+                  selectable
+                  style={{
+                    color: theme.colors.foreground,
+                    fontSize: 12,
+                    fontWeight: hasChildren ? "600" : "400",
+                  }}
+                >
+                  {interpolateTemplate(node.label, state, computed)}
+                </Text>
+                {node.badge ? (
+                  <View
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 1,
+                      borderRadius: 999,
+                      backgroundColor: theme.colors.surface2,
+                    }}
+                  >
+                    <Text style={{ color: theme.colors.accent, fontSize: 10, fontWeight: "600" }}>
+                      {interpolateTemplate(node.badge, state, computed)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              {node.note ? (
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+                  {interpolateTemplate(node.note, state, computed)}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+          {hasChildren && isOpen && node.children ? renderNodes(node.children, depth + 1) : null}
+        </View>
+      );
+    });
+
+  return (
+    <View
+      style={{
+        padding: compact ? 8 : 10,
+        borderRadius: 10,
+        backgroundColor: theme.colors.surface1,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        gap: 4,
+      }}
+    >
+      {renderNodes(nodes, 0)}
+    </View>
+  );
 }
 
 function AccordionBlockView({

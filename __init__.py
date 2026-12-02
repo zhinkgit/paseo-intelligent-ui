@@ -69,8 +69,8 @@ TOOL_SCHEMA: dict[str, Any] = {
                         "type": "array",
                         "items": {"type": "object"},
                         "description": (
-                            "Native UI blocks: flow (layered flowchart), comparison (pros/cons cards), "
-                            "callout, kv, accordion, stack, text, metric, table, bar_chart, tabs, steps, controls."
+                            "Native UI blocks: flow, walkthrough (prev/next player), checklist, tree, progress, "
+                            "comparison, callout, kv, accordion, stack, text, metric, table, bar_chart, tabs, steps, controls."
                         ),
                     },
                     "actions": {
@@ -113,12 +113,12 @@ SYSTEM_PROMPT_TEXT = "\n".join(
     [
         'You have access to the "render_intelligent_ui" tool to render interactive or structured visual UI cards inline in HermesWeb and Android.',
         'PROACTIVE VISUAL-FIRST POLICY: Do NOT wait for the user to ask for a "diagram" or "card". Automatically call "render_intelligent_ui" (mode: "native") instead of plain long prose or writing temporary HTML/PNG screenshots whenever the user asks about:',
-        '1. Concepts & principles ("什么是...", "解释一下", "A 和 B 区别"): use "flow" + "comparison" + "callout" + "accordion".',
-        '2. Project composition & architecture ("工程怎么组成", "模块分工", "调用链/数据流"): use "flow" + "kv" + "tabs"/"accordion".',
-        '3. Problem analysis & decisions ("为什么报错", "根因分析", "方案怎么选"): use "callout" (root cause) + "steps" (causal/fix path) + "comparison" (options).',
-        '4. Estimations & parameter tuning: use "controls" + "computed" + "metric" + "bar_chart".',
+        '1. Concepts & principles ("什么是...", "解释一下", "A 和 B 区别"): use "flow"/"walkthrough" + "comparison" + "callout" + "accordion".',
+        '2. Project composition & architecture ("工程怎么组成", "模块分工", "调用链/数据流"): use "flow" + "tree" + "kv" + "tabs"/"accordion".',
+        '3. Problem analysis & decisions ("为什么报错", "根因分析", "方案怎么选"): use "callout" + "walkthrough"/"steps" + "checklist" + "comparison".',
+        '4. Estimations & parameter tuning: use "controls" + "computed" + "metric" + "progress"/"bar_chart".',
         "Skip only for trivial 1-2 line replies or pure file-editing/command turns.",
-        'Native blocks: "flow", "comparison", "callout", "kv", "accordion", "metric", "bar_chart", "table", "tabs", "steps", "controls", "stack", "text".',
+        'Native blocks: "flow", "walkthrough", "checklist", "tree", "progress", "comparison", "callout", "kv", "accordion", "metric", "bar_chart", "table", "tabs", "steps", "controls", "stack", "text".',
         'Keep serialized envelope <= 16 KiB. After calling "render_intelligent_ui", put the returned MEDIA:... line on its own line in your reply plus a concise takeaway. Do not repeat raw JSON.',
     ]
 )

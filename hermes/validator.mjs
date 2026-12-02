@@ -19759,6 +19759,10 @@ var LIMITS = {
   maxComparisonItems: 4,
   maxComparisonPoints: 6,
   maxAccordionItems: 8,
+  maxWalkthroughSteps: 12,
+  maxChecklistItems: 20,
+  maxTreeNodes: 60,
+  maxProgressItems: 12,
   minHtmlHeight: 200,
   maxHtmlHeight: 720,
   defaultHtmlHeight: 380
@@ -20714,6 +20718,60 @@ var comparisonBlockSchema = external_exports.object({
   type: external_exports.literal("comparison"),
   items: external_exports.array(comparisonItemSchema).min(1).max(LIMITS.maxComparisonItems)
 });
+var walkthroughStepSchema = external_exports.object({
+  title: external_exports.string().min(1).max(100),
+  summary: external_exports.string().min(1).max(260),
+  detail: external_exports.string().max(500).optional(),
+  badge: external_exports.string().max(40).optional(),
+  tone: toneSchema.optional()
+});
+var walkthroughBlockSchema = external_exports.object({
+  type: external_exports.literal("walkthrough"),
+  steps: external_exports.array(walkthroughStepSchema).min(1).max(LIMITS.maxWalkthroughSteps)
+});
+var checklistItemSchema = external_exports.object({
+  id: external_exports.string().min(1).max(48),
+  label: external_exports.string().min(1).max(120),
+  note: external_exports.string().max(200).optional(),
+  checked: external_exports.boolean().optional()
+});
+var checklistBlockSchema = external_exports.object({
+  type: external_exports.literal("checklist"),
+  title: external_exports.string().max(100).optional(),
+  items: external_exports.array(checklistItemSchema).min(1).max(LIMITS.maxChecklistItems)
+});
+function createBoundedTreeNodeSchema(depth) {
+  const base = {
+    id: external_exports.string().min(1).max(48),
+    label: external_exports.string().min(1).max(100),
+    badge: external_exports.string().max(40).optional(),
+    note: external_exports.string().max(160).optional(),
+    defaultOpen: external_exports.boolean().optional()
+  };
+  if (depth <= 0) {
+    return external_exports.object(base);
+  }
+  return external_exports.object({
+    ...base,
+    children: external_exports.array(createBoundedTreeNodeSchema(depth - 1)).max(20).optional()
+  });
+}
+var treeBlockSchema = external_exports.object({
+  type: external_exports.literal("tree"),
+  nodes: external_exports.array(createBoundedTreeNodeSchema(3)).min(1).max(20)
+});
+var progressItemSchema = external_exports.object({
+  label: external_exports.string().min(1).max(80),
+  value: external_exports.union([external_exports.number().finite(), external_exports.string().min(1).max(60)]),
+  max: external_exports.number().finite().positive().optional(),
+  unit: external_exports.string().max(20).optional(),
+  note: external_exports.string().max(160).optional(),
+  tone: toneSchema.optional()
+});
+var progressBlockSchema = external_exports.object({
+  type: external_exports.literal("progress"),
+  items: external_exports.array(progressItemSchema).min(1).max(LIMITS.maxProgressItems)
+});
 var leafBlockSchema = external_exports.discriminatedUnion("type", [
   textBlockSchema,
   metricBlockSchema,
@@ -20724,7 +20782,11 @@ var leafBlockSchema = external_exports.discriminatedUnion("type", [
   flowBlockSchema,
   calloutBlockSchema,
   kvBlockSchema,
-  comparisonBlockSchema
+  comparisonBlockSchema,
+  walkthroughBlockSchema,
+  checklistBlockSchema,
+  treeBlockSchema,
+  progressBlockSchema
 ]);
 function createBoundedBlockSchema(depth) {
   if (depth <= 0) {
@@ -20742,6 +20804,10 @@ function createBoundedBlockSchema(depth) {
     calloutBlockSchema,
     kvBlockSchema,
     comparisonBlockSchema,
+    walkthroughBlockSchema,
+    checklistBlockSchema,
+    treeBlockSchema,
+    progressBlockSchema,
     external_exports.object({
       type: external_exports.literal("stack"),
       direction: external_exports.enum(["row", "column"]),
@@ -20923,6 +20989,41 @@ var nativeUiDocumentSchema = external_exports.object({
           tabIds.add(tab.id);
           visit2(tab.children);
         }
+      } else if (block.type === "checklist") {
+        const checkIds = /* @__PURE__ */ new Set();
+        for (const item of block.items) {
+          if (checkIds.has(item.id)) {
+            ctx.addIssue({
+              code: external_exports.ZodIssueCode.custom,
+              message: `Duplicate checklist item id "${item.id}".`
+            });
+          }
+          checkIds.add(item.id);
+        }
+      } else if (block.type === "tree") {
+        let treeCount = 0;
+        const seenTreeIds = /* @__PURE__ */ new Set();
+        const visitTree = (nodes) => {
+          for (const node2 of nodes) {
+            treeCount += 1;
+            if (treeCount > LIMITS.maxTreeNodes) {
+              ctx.addIssue({
+                code: external_exports.ZodIssueCode.custom,
+                message: `tree exceeds maximum of ${LIMITS.maxTreeNodes} total nodes.`
+              });
+              return;
+            }
+            if (seenTreeIds.has(node2.id)) {
+              ctx.addIssue({
+                code: external_exports.ZodIssueCode.custom,
+                message: `Duplicate tree node id "${node2.id}".`
+              });
+            }
+            seenTreeIds.add(node2.id);
+            if (node2.children) visitTree(node2.children);
+          }
+        };
+        visitTree(block.nodes);
       } else if (block.type === "accordion") {
         const accIds = /* @__PURE__ */ new Set();
         for (const acc of block.items) {
@@ -21177,6 +21278,70 @@ function validateBlockList(blocks, depth, counter, state) {
         for (const cmp of item.items) {
           if (!isPlainObject2(cmp) || !isNonEmptyString(cmp.title, 80) || !isOptionalString(cmp.subtitle, 120) || !isOptionalString(cmp.badge, 40) || !isOptionalString(cmp.footer, 120) || !isOptionalStringArray(cmp.pros, LIMITS.maxComparisonPoints, 120) || !isOptionalStringArray(cmp.cons, LIMITS.maxComparisonPoints, 120)) {
             return { ok: false, reason: "Invalid comparison item." };
+          }
+        }
+        break;
+      case "walkthrough":
+        if (!Array.isArray(item.steps) || item.steps.length === 0 || item.steps.length > LIMITS.maxWalkthroughSteps) {
+          return { ok: false, reason: "walkthrough requires bounded steps." };
+        }
+        for (const st of item.steps) {
+          if (!isPlainObject2(st) || !isNonEmptyString(st.title, 100) || !isNonEmptyString(st.summary, 260) || !isOptionalString(st.detail, 500) || !isOptionalString(st.badge, 40)) {
+            return { ok: false, reason: "Invalid walkthrough step." };
+          }
+        }
+        break;
+      case "checklist": {
+        if (!isOptionalString(item.title, 100) || !Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxChecklistItems) {
+          return { ok: false, reason: "checklist requires bounded items." };
+        }
+        const ids = /* @__PURE__ */ new Set();
+        for (const ci of item.items) {
+          if (!isPlainObject2(ci) || !isNonEmptyString(ci.id, 48) || !isNonEmptyString(ci.label, 120) || !isOptionalString(ci.note, 200) || ci.checked !== void 0 && typeof ci.checked !== "boolean" || ids.has(ci.id)) {
+            return { ok: false, reason: "Invalid checklist item." };
+          }
+          ids.add(ci.id);
+        }
+        break;
+      }
+      case "tree": {
+        if (!Array.isArray(item.nodes) || item.nodes.length === 0 || item.nodes.length > 20) {
+          return { ok: false, reason: "tree requires bounded root nodes." };
+        }
+        const seen = /* @__PURE__ */ new Set();
+        const treeCounter = { count: 0 };
+        const checkTree = (nodes, treeDepth) => {
+          if (treeDepth > 3) return { ok: false, reason: "tree exceeds maximum depth." };
+          for (const n of nodes) {
+            treeCounter.count += 1;
+            if (treeCounter.count > LIMITS.maxTreeNodes) {
+              return { ok: false, reason: "tree exceeds maximum node count." };
+            }
+            if (!isPlainObject2(n) || !isNonEmptyString(n.id, 48) || !isNonEmptyString(n.label, 100) || !isOptionalString(n.badge, 40) || !isOptionalString(n.note, 160) || n.defaultOpen !== void 0 && typeof n.defaultOpen !== "boolean" || seen.has(n.id)) {
+              return { ok: false, reason: "Invalid tree node." };
+            }
+            seen.add(n.id);
+            if (n.children !== void 0) {
+              if (!Array.isArray(n.children) || n.children.length > 20) {
+                return { ok: false, reason: "Invalid tree children." };
+              }
+              const r = checkTree(n.children, treeDepth + 1);
+              if (!r.ok) return r;
+            }
+          }
+          return { ok: true };
+        };
+        const tr = checkTree(item.nodes, 0);
+        if (!tr.ok) return tr;
+        break;
+      }
+      case "progress":
+        if (!Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxProgressItems) {
+          return { ok: false, reason: "progress requires bounded items." };
+        }
+        for (const p of item.items) {
+          if (!isPlainObject2(p) || !isNonEmptyString(p.label, 80) || !(typeof p.value === "number" && Number.isFinite(p.value) || isNonEmptyString(p.value, 60)) || p.max !== void 0 && (typeof p.max !== "number" || !Number.isFinite(p.max) || p.max <= 0) || !isOptionalString(p.unit, 20) || !isOptionalString(p.note, 160)) {
+            return { ok: false, reason: "Invalid progress item." };
           }
         }
         break;

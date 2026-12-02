@@ -172,6 +172,77 @@ const comparisonBlockSchema = z.object({
   items: z.array(comparisonItemSchema).min(1).max(LIMITS.maxComparisonItems),
 });
 
+const walkthroughStepSchema = z.object({
+  title: z.string().min(1).max(100),
+  summary: z.string().min(1).max(260),
+  detail: z.string().max(500).optional(),
+  badge: z.string().max(40).optional(),
+  tone: toneSchema.optional(),
+});
+
+const walkthroughBlockSchema = z.object({
+  type: z.literal("walkthrough"),
+  steps: z.array(walkthroughStepSchema).min(1).max(LIMITS.maxWalkthroughSteps),
+});
+
+const checklistItemSchema = z.object({
+  id: z.string().min(1).max(48),
+  label: z.string().min(1).max(120),
+  note: z.string().max(200).optional(),
+  checked: z.boolean().optional(),
+});
+
+const checklistBlockSchema = z.object({
+  type: z.literal("checklist"),
+  title: z.string().max(100).optional(),
+  items: z.array(checklistItemSchema).min(1).max(LIMITS.maxChecklistItems),
+});
+
+export type NativeTreeNode = {
+  id: string;
+  label: string;
+  badge?: string;
+  note?: string;
+  defaultOpen?: boolean;
+  children?: NativeTreeNode[];
+};
+
+function createBoundedTreeNodeSchema(depth: number): z.ZodType<NativeTreeNode> {
+  const base = {
+    id: z.string().min(1).max(48),
+    label: z.string().min(1).max(100),
+    badge: z.string().max(40).optional(),
+    note: z.string().max(160).optional(),
+    defaultOpen: z.boolean().optional(),
+  };
+  if (depth <= 0) {
+    return z.object(base) as z.ZodType<NativeTreeNode>;
+  }
+  return z.object({
+    ...base,
+    children: z.array(createBoundedTreeNodeSchema(depth - 1)).max(20).optional(),
+  }) as z.ZodType<NativeTreeNode>;
+}
+
+const treeBlockSchema = z.object({
+  type: z.literal("tree"),
+  nodes: z.array(createBoundedTreeNodeSchema(3)).min(1).max(20),
+});
+
+const progressItemSchema = z.object({
+  label: z.string().min(1).max(80),
+  value: z.union([z.number().finite(), z.string().min(1).max(60)]),
+  max: z.number().finite().positive().optional(),
+  unit: z.string().max(20).optional(),
+  note: z.string().max(160).optional(),
+  tone: toneSchema.optional(),
+});
+
+const progressBlockSchema = z.object({
+  type: z.literal("progress"),
+  items: z.array(progressItemSchema).min(1).max(LIMITS.maxProgressItems),
+});
+
 const leafBlockSchema = z.discriminatedUnion("type", [
   textBlockSchema,
   metricBlockSchema,
@@ -183,6 +254,10 @@ const leafBlockSchema = z.discriminatedUnion("type", [
   calloutBlockSchema,
   kvBlockSchema,
   comparisonBlockSchema,
+  walkthroughBlockSchema,
+  checklistBlockSchema,
+  treeBlockSchema,
+  progressBlockSchema,
 ]);
 
 function createBoundedBlockSchema(depth: number): z.ZodType<NativeBlock> {
@@ -201,6 +276,10 @@ function createBoundedBlockSchema(depth: number): z.ZodType<NativeBlock> {
     calloutBlockSchema,
     kvBlockSchema,
     comparisonBlockSchema,
+    walkthroughBlockSchema,
+    checklistBlockSchema,
+    treeBlockSchema,
+    progressBlockSchema,
     z.object({
       type: z.literal("stack"),
       direction: z.enum(["row", "column"]),
@@ -251,6 +330,10 @@ export type NativeBlock =
   | z.output<typeof calloutBlockSchema>
   | z.output<typeof kvBlockSchema>
   | z.output<typeof comparisonBlockSchema>
+  | z.output<typeof walkthroughBlockSchema>
+  | z.output<typeof checklistBlockSchema>
+  | z.output<typeof treeBlockSchema>
+  | z.output<typeof progressBlockSchema>
   | {
       type: "stack";
       direction: "row" | "column";
@@ -438,6 +521,41 @@ export const nativeUiDocumentSchema = z
             tabIds.add(tab.id);
             visit(tab.children);
           }
+        } else if (block.type === "checklist") {
+          const checkIds = new Set<string>();
+          for (const item of block.items) {
+            if (checkIds.has(item.id)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: `Duplicate checklist item id "${item.id}".`,
+              });
+            }
+            checkIds.add(item.id);
+          }
+        } else if (block.type === "tree") {
+          let treeCount = 0;
+          const seenTreeIds = new Set<string>();
+          const visitTree = (nodes: NativeTreeNode[]) => {
+            for (const node of nodes) {
+              treeCount += 1;
+              if (treeCount > LIMITS.maxTreeNodes) {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: `tree exceeds maximum of ${LIMITS.maxTreeNodes} total nodes.`,
+                });
+                return;
+              }
+              if (seenTreeIds.has(node.id)) {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: `Duplicate tree node id "${node.id}".`,
+                });
+              }
+              seenTreeIds.add(node.id);
+              if (node.children) visitTree(node.children);
+            }
+          };
+          visitTree(block.nodes);
         } else if (block.type === "accordion") {
           const accIds = new Set<string>();
           for (const acc of block.items) {

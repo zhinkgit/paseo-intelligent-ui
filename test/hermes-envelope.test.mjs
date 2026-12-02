@@ -122,6 +122,53 @@ test("parseHermesEnvelope accepts valid 3-level stack card and rejects malformed
     assert.equal(parseHermesEnvelope(validMultiFlow.envelope, validMultiFlow.envelope.anchor).ok, true);
   }
 
+  const validNewBlocks = validateAndWrapForHermes({
+    title: "New 4 Native Blocks",
+    mode: "native",
+    native: {
+      state: { cpu: 65 },
+      blocks: [
+        {
+          type: "walkthrough",
+          steps: [
+            { title: "Step 1", summary: "Handshake SYN", badge: "Init" },
+            { title: "Step 2", summary: "Handshake SYN-ACK", detail: "Server replies" },
+          ],
+        },
+        {
+          type: "checklist",
+          title: "Release Checks",
+          items: [
+            { id: "c1", label: "Typecheck", checked: true },
+            { id: "c2", label: "Unit tests", checked: false },
+          ],
+        },
+        {
+          type: "tree",
+          nodes: [
+            {
+              id: "root",
+              label: "paseo-intelligent-ui",
+              badge: "repo",
+              children: [
+                { id: "shared", label: "shared/", note: "Cross-host core" },
+                { id: "client", label: "client/", note: "React Native UI" },
+              ],
+            },
+          ],
+        },
+        {
+          type: "progress",
+          items: [{ label: "CPU Usage", value: "{{cpu}}", max: 100, unit: "%", tone: "warning" }],
+        },
+      ],
+    },
+  });
+  assert.equal(validNewBlocks.ok, true);
+  if (validNewBlocks.ok) {
+    assert.equal(parseHermesEnvelope(validNewBlocks.envelope, validNewBlocks.envelope.anchor).ok, true);
+  }
+
   const anchor = "/virtual/hermes-intelligent-ui/iui_bad1.json";
   // Missing table columns/rows
   assert.equal(

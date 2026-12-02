@@ -209,6 +209,98 @@ function validateBlockList(
           }
         }
         break;
+      case "walkthrough":
+        if (!Array.isArray(item.steps) || item.steps.length === 0 || item.steps.length > LIMITS.maxWalkthroughSteps) {
+          return { ok: false, reason: "walkthrough requires bounded steps." };
+        }
+        for (const st of item.steps) {
+          if (
+            !isPlainObject(st) ||
+            !isNonEmptyString(st.title, 100) ||
+            !isNonEmptyString(st.summary, 260) ||
+            !isOptionalString(st.detail, 500) ||
+            !isOptionalString(st.badge, 40)
+          ) {
+            return { ok: false, reason: "Invalid walkthrough step." };
+          }
+        }
+        break;
+      case "checklist": {
+        if (!isOptionalString(item.title, 100) || !Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxChecklistItems) {
+          return { ok: false, reason: "checklist requires bounded items." };
+        }
+        const ids = new Set<string>();
+        for (const ci of item.items) {
+          if (
+            !isPlainObject(ci) ||
+            !isNonEmptyString(ci.id, 48) ||
+            !isNonEmptyString(ci.label, 120) ||
+            !isOptionalString(ci.note, 200) ||
+            (ci.checked !== undefined && typeof ci.checked !== "boolean") ||
+            ids.has(ci.id)
+          ) {
+            return { ok: false, reason: "Invalid checklist item." };
+          }
+          ids.add(ci.id);
+        }
+        break;
+      }
+      case "tree": {
+        if (!Array.isArray(item.nodes) || item.nodes.length === 0 || item.nodes.length > 20) {
+          return { ok: false, reason: "tree requires bounded root nodes." };
+        }
+        const seen = new Set<string>();
+        const treeCounter = { count: 0 };
+        const checkTree = (nodes: unknown[], treeDepth: number): { ok: true } | { ok: false; reason: string } => {
+          if (treeDepth > 3) return { ok: false, reason: "tree exceeds maximum depth." };
+          for (const n of nodes) {
+            treeCounter.count += 1;
+            if (treeCounter.count > LIMITS.maxTreeNodes) {
+              return { ok: false, reason: "tree exceeds maximum node count." };
+            }
+            if (
+              !isPlainObject(n) ||
+              !isNonEmptyString(n.id, 48) ||
+              !isNonEmptyString(n.label, 100) ||
+              !isOptionalString(n.badge, 40) ||
+              !isOptionalString(n.note, 160) ||
+              (n.defaultOpen !== undefined && typeof n.defaultOpen !== "boolean") ||
+              seen.has(n.id)
+            ) {
+              return { ok: false, reason: "Invalid tree node." };
+            }
+            seen.add(n.id);
+            if (n.children !== undefined) {
+              if (!Array.isArray(n.children) || n.children.length > 20) {
+                return { ok: false, reason: "Invalid tree children." };
+              }
+              const r = checkTree(n.children, treeDepth + 1);
+              if (!r.ok) return r;
+            }
+          }
+          return { ok: true };
+        };
+        const tr = checkTree(item.nodes, 0);
+        if (!tr.ok) return tr;
+        break;
+      }
+      case "progress":
+        if (!Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxProgressItems) {
+          return { ok: false, reason: "progress requires bounded items." };
+        }
+        for (const p of item.items) {
+          if (
+            !isPlainObject(p) ||
+            !isNonEmptyString(p.label, 80) ||
+            !(typeof p.value === "number" && Number.isFinite(p.value) || isNonEmptyString(p.value, 60)) ||
+            (p.max !== undefined && (typeof p.max !== "number" || !Number.isFinite(p.max) || p.max <= 0)) ||
+            !isOptionalString(p.unit, 20) ||
+            !isOptionalString(p.note, 160)
+          ) {
+            return { ok: false, reason: "Invalid progress item." };
+          }
+        }
+        break;
       case "stack": {
         if (item.direction !== "row" && item.direction !== "column") {
           return { ok: false, reason: "stack block requires valid direction." };

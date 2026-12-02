@@ -35,7 +35,7 @@ const compactToolInputSchema = z.object({
       blocks: z
         .array(z.record(z.string(), z.unknown()))
         .describe(
-          "Native UI blocks (Android/iOS/Desktop/Web): flow (layered flowchart), comparison (pros/cons cards), callout, kv, accordion, stack, text, metric, table, bar_chart, tabs, steps, controls.",
+          "Native UI blocks (Android/iOS/Desktop/Web): flow, walkthrough (prev/next player), checklist, tree, progress, comparison, callout, kv, accordion, stack, text, metric, table, bar_chart, tabs, steps, controls.",
         ),
       actions: z
         .array(
