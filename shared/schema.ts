@@ -243,6 +243,61 @@ const progressBlockSchema = z.object({
   items: z.array(progressItemSchema).min(1).max(LIMITS.maxProgressItems),
 });
 
+const funnelStageSchema = z.object({
+  label: z.string().min(1).max(80),
+  detail: z.string().max(120).optional(),
+  value: z.union([z.number().finite(), z.string().min(1).max(40)]).optional(),
+  tone: toneSchema.optional(),
+});
+
+const funnelBlockSchema = z.object({
+  type: z.literal("funnel"),
+  variant: z.enum(["funnel", "pyramid"]).optional(),
+  caption: z.string().max(140).optional(),
+  stages: z.array(funnelStageSchema).min(2).max(LIMITS.maxFunnelStages),
+});
+
+const timelineItemSchema = z.object({
+  time: z.string().min(1).max(40),
+  title: z.string().min(1).max(100),
+  detail: z.string().max(240).optional(),
+  badge: z.string().max(40).optional(),
+  tone: toneSchema.optional(),
+});
+
+const timelineBlockSchema = z.object({
+  type: z.literal("timeline"),
+  items: z.array(timelineItemSchema).min(1).max(LIMITS.maxTimelineItems),
+});
+
+const quadrantItemSchema = z.object({
+  title: z.string().min(1).max(60),
+  badge: z.string().max(40).optional(),
+  tone: toneSchema.optional(),
+  points: z.array(z.string().min(1).max(100)).min(1).max(LIMITS.maxQuadrantPoints),
+});
+
+const quadrantBlockSchema = z.object({
+  type: z.literal("quadrant"),
+  xAxis: z.string().max(60).optional(),
+  yAxis: z.string().max(60).optional(),
+  items: z.array(quadrantItemSchema).length(4),
+});
+
+const distributionSegmentSchema = z.object({
+  label: z.string().min(1).max(60),
+  value: z.union([z.number().finite(), z.string().min(1).max(60)]),
+  note: z.string().max(140).optional(),
+  tone: toneSchema.optional(),
+});
+
+const distributionBlockSchema = z.object({
+  type: z.literal("distribution"),
+  title: z.string().max(100).optional(),
+  unit: z.string().max(20).optional(),
+  segments: z.array(distributionSegmentSchema).min(2).max(LIMITS.maxDistributionSegments),
+});
+
 const leafBlockSchema = z.discriminatedUnion("type", [
   textBlockSchema,
   metricBlockSchema,
@@ -258,6 +313,10 @@ const leafBlockSchema = z.discriminatedUnion("type", [
   checklistBlockSchema,
   treeBlockSchema,
   progressBlockSchema,
+  funnelBlockSchema,
+  timelineBlockSchema,
+  quadrantBlockSchema,
+  distributionBlockSchema,
 ]);
 
 function createBoundedBlockSchema(depth: number): z.ZodType<NativeBlock> {
@@ -280,6 +339,10 @@ function createBoundedBlockSchema(depth: number): z.ZodType<NativeBlock> {
     checklistBlockSchema,
     treeBlockSchema,
     progressBlockSchema,
+    funnelBlockSchema,
+    timelineBlockSchema,
+    quadrantBlockSchema,
+    distributionBlockSchema,
     z.object({
       type: z.literal("stack"),
       direction: z.enum(["row", "column"]),
@@ -334,6 +397,10 @@ export type NativeBlock =
   | z.output<typeof checklistBlockSchema>
   | z.output<typeof treeBlockSchema>
   | z.output<typeof progressBlockSchema>
+  | z.output<typeof funnelBlockSchema>
+  | z.output<typeof timelineBlockSchema>
+  | z.output<typeof quadrantBlockSchema>
+  | z.output<typeof distributionBlockSchema>
   | {
       type: "stack";
       direction: "row" | "column";

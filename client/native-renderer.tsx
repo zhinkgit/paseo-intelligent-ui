@@ -852,6 +852,391 @@ function BlockView({ block, state, computed, theme, compact, onChange }: BlockVi
           })}
         </View>
       );
+
+    case "funnel": {
+      const FUNNEL_PALETTE = [
+        "#8fa0b5",
+        "#7194b8",
+        "#5381b0",
+        "#3b6796",
+        "#2d517a",
+        "#244266",
+        "#1d3554",
+        "#172a42",
+      ];
+      const getFunnelColor = (tone: "default" | "success" | "warning" | "danger" | undefined, idx: number) => {
+        if (tone === "success") return "#2b8a6d";
+        if (tone === "warning") return "#b45309";
+        if (tone === "danger") return "#b91c1c";
+        return FUNNEL_PALETTE[idx % FUNNEL_PALETTE.length];
+      };
+      const isPyramid = block.variant === "pyramid";
+      const total = block.stages.length;
+      const slope = compact ? 10 : 14;
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 14,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          {block.stages.map((stage, idx) => {
+            const frac = total <= 1 ? 0 : idx / (total - 1);
+            const widthPct = isPyramid ? 52 + frac * 48 : 100 - frac * 48;
+            const bg = getFunnelColor(stage.tone, idx);
+            const hasSub = Boolean(stage.detail || stage.value !== undefined);
+            const rowH = hasSub ? 56 : 42;
+            const labelText = interpolateTemplate(stage.label, state, computed);
+            const valText =
+              stage.value !== undefined
+                ? typeof stage.value === "number"
+                  ? formatScalar(stage.value)
+                  : interpolateTemplate(stage.value, state, computed)
+                : "";
+            const subText = [
+              stage.detail ? interpolateTemplate(stage.detail, state, computed) : "",
+              valText,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+
+            return (
+              <View
+                key={`${stage.label}-${idx}`}
+                style={{
+                  width: `${Math.round(widthPct)}%`,
+                  height: rowH,
+                  flexDirection: "row",
+                  alignItems: "stretch",
+                }}
+              >
+                <View
+                  style={
+                    isPyramid
+                      ? {
+                          width: 0,
+                          height: 0,
+                          borderBottomWidth: rowH,
+                          borderLeftWidth: slope,
+                          borderBottomColor: bg,
+                          borderLeftColor: "transparent",
+                        }
+                      : {
+                          width: 0,
+                          height: 0,
+                          borderTopWidth: rowH,
+                          borderLeftWidth: slope,
+                          borderTopColor: bg,
+                          borderLeftColor: "transparent",
+                        }
+                  }
+                />
+                <View
+                  style={{
+                    flex: 1,
+                    height: rowH,
+                    backgroundColor: bg,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    paddingHorizontal: 6,
+                    gap: 2,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={{
+                      color: "#ffffff",
+                      fontSize: compact ? 13 : 14,
+                      fontWeight: "700",
+                      textAlign: "center",
+                    }}
+                  >
+                    {labelText}
+                  </Text>
+                  {subText ? (
+                    <Text
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                      style={{
+                        color: "rgba(255,255,255,0.86)",
+                        fontSize: 11,
+                        textAlign: "center",
+                      }}
+                    >
+                      {subText}
+                    </Text>
+                  ) : null}
+                </View>
+                <View
+                  style={
+                    isPyramid
+                      ? {
+                          width: 0,
+                          height: 0,
+                          borderBottomWidth: rowH,
+                          borderRightWidth: slope,
+                          borderBottomColor: bg,
+                          borderRightColor: "transparent",
+                        }
+                      : {
+                          width: 0,
+                          height: 0,
+                          borderTopWidth: rowH,
+                          borderRightWidth: slope,
+                          borderTopColor: bg,
+                          borderRightColor: "transparent",
+                        }
+                  }
+                />
+              </View>
+            );
+          })}
+          {block.caption ? (
+            <Text
+              style={{
+                marginTop: 6,
+                color: theme.colors.foregroundMuted,
+                fontSize: 12,
+                textAlign: "center",
+              }}
+            >
+              {interpolateTemplate(block.caption, state, computed)}
+            </Text>
+          ) : null}
+        </View>
+      );
+    }
+
+    case "timeline":
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const color = getToneColor(item.tone, theme);
+            const isLast = idx === block.items.length - 1;
+            return (
+              <View key={`${item.time}-${item.title}-${idx}`} style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ alignItems: "center", width: 16 }}>
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 999,
+                      backgroundColor: color,
+                      marginTop: 4,
+                    }}
+                  />
+                  {!isLast ? (
+                    <View
+                      style={{
+                        width: 2,
+                        flex: 1,
+                        minHeight: 20,
+                        backgroundColor: theme.colors.border,
+                        marginVertical: 3,
+                      }}
+                    />
+                  ) : null}
+                </View>
+                <View style={{ flex: 1, paddingBottom: isLast ? 2 : 12, gap: 3 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <Text style={{ color, fontSize: 11, fontWeight: "700" }}>
+                      {interpolateTemplate(item.time, state, computed)}
+                    </Text>
+                    {item.badge ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 1,
+                          borderRadius: 999,
+                          backgroundColor: theme.colors.surface2,
+                        }}
+                      >
+                        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 10, fontWeight: "600" }}>
+                          {interpolateTemplate(item.badge, state, computed)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
+                    {interpolateTemplate(item.title, state, computed)}
+                  </Text>
+                  {item.detail ? (
+                    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
+                      {interpolateTemplate(item.detail, state, computed)}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+
+    case "quadrant": {
+      const rows = [
+        [block.items[0], block.items[1]],
+        [block.items[2], block.items[3]],
+      ];
+      return (
+        <View style={{ gap: 8 }}>
+          {block.yAxis ? (
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>
+              {interpolateTemplate(block.yAxis, state, computed)}
+            </Text>
+          ) : null}
+          <View style={{ gap: 8 }}>
+            {rows.map((row, rIdx) => (
+              <View key={`qrow-${rIdx}`} style={{ flexDirection: "row", gap: 8 }}>
+                {row.map((cell, cIdx) => {
+                  const color = getToneColor(cell.tone, theme);
+                  return (
+                    <View
+                      key={`${cell.title}-${rIdx}-${cIdx}`}
+                      style={{
+                        flex: 1,
+                        padding: compact ? 8 : 10,
+                        borderRadius: 10,
+                        backgroundColor: theme.colors.surface1,
+                        borderWidth: 1,
+                        borderColor: theme.colors.border,
+                        borderTopWidth: 3,
+                        borderTopColor: color,
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ gap: 2 }}>
+                        <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "700" }}>
+                          {interpolateTemplate(cell.title, state, computed)}
+                        </Text>
+                        {cell.badge ? (
+                          <Text style={{ color, fontSize: 10, fontWeight: "600" }}>
+                            {interpolateTemplate(cell.badge, state, computed)}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={{ gap: 3 }}>
+                        {cell.points.map((pt, pIdx) => (
+                          <Text
+                            key={`${pIdx}-${pt}`}
+                            style={{ color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}
+                          >
+                            • {interpolateTemplate(pt, state, computed)}
+                          </Text>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+          {block.xAxis ? (
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600", textAlign: "right" }}>
+              {interpolateTemplate(block.xAxis, state, computed)}
+            </Text>
+          ) : null}
+        </View>
+      );
+    }
+
+    case "distribution": {
+      const SEG_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#f97316", "#64748b"];
+      const resolved = block.segments.map((seg, idx) => {
+        const val = Math.max(0, resolveNumericValue(seg.value, state, computed));
+        const color =
+          seg.tone && seg.tone !== "default"
+            ? getToneColor(seg.tone, theme)
+            : SEG_COLORS[idx % SEG_COLORS.length];
+        return { seg, val, color };
+      });
+      const sum = resolved.reduce((acc, item) => acc + item.val, 0);
+      return (
+        <View
+          style={{
+            padding: compact ? 10 : 12,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            gap: 10,
+          }}
+        >
+          {block.title ? (
+            <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
+              {interpolateTemplate(block.title, state, computed)}
+            </Text>
+          ) : null}
+          <View
+            style={{
+              height: 14,
+              borderRadius: 999,
+              backgroundColor: theme.colors.surface2,
+              overflow: "hidden",
+              flexDirection: "row",
+            }}
+          >
+            {resolved.map((item, idx) => {
+              const pct = sum > 0 ? (item.val / sum) * 100 : 100 / resolved.length;
+              if (pct <= 0) return null;
+              return (
+                <View
+                  key={`seg-${idx}`}
+                  style={{
+                    flex: pct,
+                    height: "100%",
+                    backgroundColor: item.color,
+                    marginRight: idx < resolved.length - 1 ? 1.5 : 0,
+                  }}
+                />
+              );
+            })}
+          </View>
+          <View style={{ gap: 6 }}>
+            {resolved.map((item, idx) => {
+              const pct = sum > 0 ? (item.val / sum) * 100 : 0;
+              return (
+                <View
+                  key={`leg-${item.seg.label}-${idx}`}
+                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1 }}>
+                    <View style={{ width: 9, height: 9, borderRadius: 999, backgroundColor: item.color }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "600" }}>
+                        {interpolateTemplate(item.seg.label, state, computed)}
+                      </Text>
+                      {item.seg.note ? (
+                        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+                          {interpolateTemplate(item.seg.note, state, computed)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <Text style={{ color: theme.colors.foreground, fontSize: 12, fontWeight: "700" }}>
+                    {formatScalar(item.val)}
+                    {block.unit ? ` ${block.unit}` : ""} ({Math.round(pct * 10) / 10}%)
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      );
+    }
   }
 }
 

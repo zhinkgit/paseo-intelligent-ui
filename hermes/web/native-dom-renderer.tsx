@@ -746,6 +746,318 @@ function DomBlockView({ block, state, computed, onChange }: DomBlockViewProps) {
           })}
         </div>
       );
+
+    case "funnel": {
+      const FUNNEL_PALETTE = [
+        "#8fa0b5",
+        "#7194b8",
+        "#5381b0",
+        "#3b6796",
+        "#2d517a",
+        "#244266",
+        "#1d3554",
+        "#172a42",
+      ];
+      const getFunnelColor = (tone: "default" | "success" | "warning" | "danger" | undefined, idx: number) => {
+        if (tone === "success") return "#2b8a6d";
+        if (tone === "warning") return "#b45309";
+        if (tone === "danger") return "#b91c1c";
+        return FUNNEL_PALETTE[idx % FUNNEL_PALETTE.length];
+      };
+      const isPyramid = block.variant === "pyramid";
+      const total = block.stages.length;
+      return (
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 10,
+            background: T.bg1,
+            border: `1px solid ${T.border}`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          {block.stages.map((stage, idx) => {
+            const frac = total <= 1 ? 0 : idx / (total - 1);
+            const widthPct = isPyramid ? 52 + frac * 48 : 100 - frac * 48;
+            const bg = getFunnelColor(stage.tone, idx);
+            const labelText = interpolateTemplate(stage.label, state, computed);
+            const valText =
+              stage.value !== undefined
+                ? typeof stage.value === "number"
+                  ? formatScalar(stage.value)
+                  : interpolateTemplate(stage.value, state, computed)
+                : "";
+            const subText = [
+              stage.detail ? interpolateTemplate(stage.detail, state, computed) : "",
+              valText,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <div
+                key={`${stage.label}-${idx}`}
+                style={{
+                  width: `${Math.round(widthPct)}%`,
+                  minHeight: subText ? 56 : 42,
+                  background: bg,
+                  clipPath: isPyramid
+                    ? "polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%)"
+                    : "polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "8px 20px",
+                  boxSizing: "border-box",
+                  textAlign: "center",
+                  gap: 2,
+                }}
+              >
+                <div style={{ color: "#ffffff", fontSize: 14, fontWeight: 700, lineHeight: 1.25 }}>
+                  {labelText}
+                </div>
+                {subText ? (
+                  <div style={{ color: "rgba(255,255,255,0.86)", fontSize: 11, lineHeight: 1.25 }}>
+                    {subText}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {block.caption ? (
+            <div style={{ marginTop: 6, color: T.fgMuted, fontSize: 12, textAlign: "center" }}>
+              {interpolateTemplate(block.caption, state, computed)}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    case "timeline":
+      return (
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 10,
+            background: T.bg1,
+            border: `1px solid ${T.border}`,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {block.items.map((item, idx) => {
+            const color = toneColor(item.tone);
+            const isLast = idx === block.items.length - 1;
+            return (
+              <div key={`${item.time}-${item.title}-${idx}`} style={{ display: "flex", gap: 10 }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 16, flexShrink: 0 }}>
+                  <span
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 999,
+                      background: color,
+                      marginTop: 4,
+                      flexShrink: 0,
+                    }}
+                  />
+                  {!isLast ? (
+                    <span
+                      style={{
+                        width: 2,
+                        flex: 1,
+                        minHeight: 20,
+                        background: T.border,
+                        margin: "3px 0",
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <div style={{ flex: 1, paddingBottom: isLast ? 2 : 12, display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span style={{ color, fontSize: 11, fontWeight: 700 }}>
+                      {interpolateTemplate(item.time, state, computed)}
+                    </span>
+                    {item.badge ? (
+                      <span
+                        style={{
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: T.bg2,
+                          color: T.fgMuted,
+                          fontSize: 10,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {interpolateTemplate(item.badge, state, computed)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div style={{ color: T.fg, fontSize: 13, fontWeight: 600 }}>
+                    {interpolateTemplate(item.title, state, computed)}
+                  </div>
+                  {item.detail ? (
+                    <div style={{ color: T.fgMuted, fontSize: 12, lineHeight: 1.45 }}>
+                      {interpolateTemplate(item.detail, state, computed)}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+
+    case "quadrant":
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {block.yAxis ? (
+            <div style={{ color: T.fgMuted, fontSize: 11, fontWeight: 600 }}>
+              {interpolateTemplate(block.yAxis, state, computed)}
+            </div>
+          ) : null}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {block.items.map((cell, idx) => {
+              const color = toneColor(cell.tone);
+              return (
+                <div
+                  key={`${cell.title}-${idx}`}
+                  style={{
+                    padding: 10,
+                    borderRadius: 10,
+                    background: T.bg1,
+                    border: `1px solid ${T.border}`,
+                    borderTop: `3px solid ${color}`,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <div style={{ color: T.fg, fontSize: 12, fontWeight: 700 }}>
+                      {interpolateTemplate(cell.title, state, computed)}
+                    </div>
+                    {cell.badge ? (
+                      <div style={{ color, fontSize: 10, fontWeight: 600 }}>
+                        {interpolateTemplate(cell.badge, state, computed)}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    {cell.points.map((pt, pIdx) => (
+                      <div key={`${pIdx}-${pt}`} style={{ color: T.fgMuted, fontSize: 11, lineHeight: 1.45 }}>
+                        • {interpolateTemplate(pt, state, computed)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {block.xAxis ? (
+            <div style={{ color: T.fgMuted, fontSize: 11, fontWeight: 600, textAlign: "right" }}>
+              {interpolateTemplate(block.xAxis, state, computed)}
+            </div>
+          ) : null}
+        </div>
+      );
+
+    case "distribution": {
+      const SEG_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#f97316", "#64748b"];
+      const resolved = block.segments.map((seg, idx) => {
+        const val = Math.max(0, resolveNumericValue(seg.value, state, computed));
+        const color =
+          seg.tone && seg.tone !== "default"
+            ? toneColor(seg.tone)
+            : SEG_COLORS[idx % SEG_COLORS.length];
+        return { seg, val, color };
+      });
+      const sum = resolved.reduce((acc, item) => acc + item.val, 0);
+      return (
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 10,
+            background: T.bg1,
+            border: `1px solid ${T.border}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          {block.title ? (
+            <div style={{ color: T.fg, fontSize: 13, fontWeight: 600 }}>
+              {interpolateTemplate(block.title, state, computed)}
+            </div>
+          ) : null}
+          <div
+            style={{
+              height: 14,
+              borderRadius: 999,
+              background: T.bg2,
+              overflow: "hidden",
+              display: "flex",
+              gap: 2,
+            }}
+          >
+            {resolved.map((item, idx) => {
+              const pct = sum > 0 ? (item.val / sum) * 100 : 100 / resolved.length;
+              if (pct <= 0) return null;
+              return (
+                <div
+                  key={`seg-${idx}`}
+                  style={{
+                    flex: pct,
+                    height: "100%",
+                    background: item.color,
+                  }}
+                />
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {resolved.map((item, idx) => {
+              const pct = sum > 0 ? (item.val / sum) * 100 : 0;
+              return (
+                <div
+                  key={`leg-${item.seg.label}-${idx}`}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, flex: 1 }}>
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: 999,
+                        background: item.color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: T.fg, fontSize: 12, fontWeight: 600 }}>
+                        {interpolateTemplate(item.seg.label, state, computed)}
+                      </div>
+                      {item.seg.note ? (
+                        <div style={{ color: T.fgMuted, fontSize: 11 }}>
+                          {interpolateTemplate(item.seg.note, state, computed)}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div style={{ color: T.fg, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
+                    {formatScalar(item.val)}
+                    {block.unit ? ` ${block.unit}` : ""} ({Math.round(pct * 10) / 10}%)
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
   }
 }
 

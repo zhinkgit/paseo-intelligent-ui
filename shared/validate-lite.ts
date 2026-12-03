@@ -301,6 +301,87 @@ function validateBlockList(
           }
         }
         break;
+      case "funnel":
+        if (
+          (item.variant !== undefined && item.variant !== "funnel" && item.variant !== "pyramid") ||
+          !isOptionalString(item.caption, 140) ||
+          !Array.isArray(item.stages) ||
+          item.stages.length < 2 ||
+          item.stages.length > LIMITS.maxFunnelStages
+        ) {
+          return { ok: false, reason: "funnel requires 2..8 valid stages." };
+        }
+        for (const s of item.stages) {
+          if (
+            !isPlainObject(s) ||
+            !isNonEmptyString(s.label, 80) ||
+            !isOptionalString(s.detail, 120) ||
+            (s.value !== undefined && !(typeof s.value === "number" && Number.isFinite(s.value) || isNonEmptyString(s.value, 40)))
+          ) {
+            return { ok: false, reason: "Invalid funnel stage." };
+          }
+        }
+        break;
+      case "timeline":
+        if (!Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxTimelineItems) {
+          return { ok: false, reason: "timeline requires bounded items." };
+        }
+        for (const t of item.items) {
+          if (
+            !isPlainObject(t) ||
+            !isNonEmptyString(t.time, 40) ||
+            !isNonEmptyString(t.title, 100) ||
+            !isOptionalString(t.detail, 240) ||
+            !isOptionalString(t.badge, 40)
+          ) {
+            return { ok: false, reason: "Invalid timeline item." };
+          }
+        }
+        break;
+      case "quadrant":
+        if (
+          !isOptionalString(item.xAxis, 60) ||
+          !isOptionalString(item.yAxis, 60) ||
+          !Array.isArray(item.items) ||
+          item.items.length !== 4
+        ) {
+          return { ok: false, reason: "quadrant requires exactly 4 items." };
+        }
+        for (const q of item.items) {
+          if (
+            !isPlainObject(q) ||
+            !isNonEmptyString(q.title, 60) ||
+            !isOptionalString(q.badge, 40) ||
+            !Array.isArray(q.points) ||
+            q.points.length === 0 ||
+            q.points.length > LIMITS.maxQuadrantPoints ||
+            !q.points.every((pt: unknown) => isNonEmptyString(pt, 100))
+          ) {
+            return { ok: false, reason: "Invalid quadrant item." };
+          }
+        }
+        break;
+      case "distribution":
+        if (
+          !isOptionalString(item.title, 100) ||
+          !isOptionalString(item.unit, 20) ||
+          !Array.isArray(item.segments) ||
+          item.segments.length < 2 ||
+          item.segments.length > LIMITS.maxDistributionSegments
+        ) {
+          return { ok: false, reason: "distribution requires 2..8 segments." };
+        }
+        for (const seg of item.segments) {
+          if (
+            !isPlainObject(seg) ||
+            !isNonEmptyString(seg.label, 60) ||
+            !(typeof seg.value === "number" && Number.isFinite(seg.value) || isNonEmptyString(seg.value, 60)) ||
+            !isOptionalString(seg.note, 140)
+          ) {
+            return { ok: false, reason: "Invalid distribution segment." };
+          }
+        }
+        break;
       case "stack": {
         if (item.direction !== "row" && item.direction !== "column") {
           return { ok: false, reason: "stack block requires valid direction." };

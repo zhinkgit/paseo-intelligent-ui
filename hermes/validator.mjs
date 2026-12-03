@@ -19763,6 +19763,10 @@ var LIMITS = {
   maxChecklistItems: 20,
   maxTreeNodes: 60,
   maxProgressItems: 12,
+  maxFunnelStages: 8,
+  maxTimelineItems: 12,
+  maxQuadrantPoints: 5,
+  maxDistributionSegments: 8,
   minHtmlHeight: 200,
   maxHtmlHeight: 720,
   defaultHtmlHeight: 380
@@ -20772,6 +20776,53 @@ var progressBlockSchema = external_exports.object({
   type: external_exports.literal("progress"),
   items: external_exports.array(progressItemSchema).min(1).max(LIMITS.maxProgressItems)
 });
+var funnelStageSchema = external_exports.object({
+  label: external_exports.string().min(1).max(80),
+  detail: external_exports.string().max(120).optional(),
+  value: external_exports.union([external_exports.number().finite(), external_exports.string().min(1).max(40)]).optional(),
+  tone: toneSchema.optional()
+});
+var funnelBlockSchema = external_exports.object({
+  type: external_exports.literal("funnel"),
+  variant: external_exports.enum(["funnel", "pyramid"]).optional(),
+  caption: external_exports.string().max(140).optional(),
+  stages: external_exports.array(funnelStageSchema).min(2).max(LIMITS.maxFunnelStages)
+});
+var timelineItemSchema = external_exports.object({
+  time: external_exports.string().min(1).max(40),
+  title: external_exports.string().min(1).max(100),
+  detail: external_exports.string().max(240).optional(),
+  badge: external_exports.string().max(40).optional(),
+  tone: toneSchema.optional()
+});
+var timelineBlockSchema = external_exports.object({
+  type: external_exports.literal("timeline"),
+  items: external_exports.array(timelineItemSchema).min(1).max(LIMITS.maxTimelineItems)
+});
+var quadrantItemSchema = external_exports.object({
+  title: external_exports.string().min(1).max(60),
+  badge: external_exports.string().max(40).optional(),
+  tone: toneSchema.optional(),
+  points: external_exports.array(external_exports.string().min(1).max(100)).min(1).max(LIMITS.maxQuadrantPoints)
+});
+var quadrantBlockSchema = external_exports.object({
+  type: external_exports.literal("quadrant"),
+  xAxis: external_exports.string().max(60).optional(),
+  yAxis: external_exports.string().max(60).optional(),
+  items: external_exports.array(quadrantItemSchema).length(4)
+});
+var distributionSegmentSchema = external_exports.object({
+  label: external_exports.string().min(1).max(60),
+  value: external_exports.union([external_exports.number().finite(), external_exports.string().min(1).max(60)]),
+  note: external_exports.string().max(140).optional(),
+  tone: toneSchema.optional()
+});
+var distributionBlockSchema = external_exports.object({
+  type: external_exports.literal("distribution"),
+  title: external_exports.string().max(100).optional(),
+  unit: external_exports.string().max(20).optional(),
+  segments: external_exports.array(distributionSegmentSchema).min(2).max(LIMITS.maxDistributionSegments)
+});
 var leafBlockSchema = external_exports.discriminatedUnion("type", [
   textBlockSchema,
   metricBlockSchema,
@@ -20786,7 +20837,11 @@ var leafBlockSchema = external_exports.discriminatedUnion("type", [
   walkthroughBlockSchema,
   checklistBlockSchema,
   treeBlockSchema,
-  progressBlockSchema
+  progressBlockSchema,
+  funnelBlockSchema,
+  timelineBlockSchema,
+  quadrantBlockSchema,
+  distributionBlockSchema
 ]);
 function createBoundedBlockSchema(depth) {
   if (depth <= 0) {
@@ -20808,6 +20863,10 @@ function createBoundedBlockSchema(depth) {
     checklistBlockSchema,
     treeBlockSchema,
     progressBlockSchema,
+    funnelBlockSchema,
+    timelineBlockSchema,
+    quadrantBlockSchema,
+    distributionBlockSchema,
     external_exports.object({
       type: external_exports.literal("stack"),
       direction: external_exports.enum(["row", "column"]),
@@ -21342,6 +21401,46 @@ function validateBlockList(blocks, depth, counter, state) {
         for (const p of item.items) {
           if (!isPlainObject2(p) || !isNonEmptyString(p.label, 80) || !(typeof p.value === "number" && Number.isFinite(p.value) || isNonEmptyString(p.value, 60)) || p.max !== void 0 && (typeof p.max !== "number" || !Number.isFinite(p.max) || p.max <= 0) || !isOptionalString(p.unit, 20) || !isOptionalString(p.note, 160)) {
             return { ok: false, reason: "Invalid progress item." };
+          }
+        }
+        break;
+      case "funnel":
+        if (item.variant !== void 0 && item.variant !== "funnel" && item.variant !== "pyramid" || !isOptionalString(item.caption, 140) || !Array.isArray(item.stages) || item.stages.length < 2 || item.stages.length > LIMITS.maxFunnelStages) {
+          return { ok: false, reason: "funnel requires 2..8 valid stages." };
+        }
+        for (const s of item.stages) {
+          if (!isPlainObject2(s) || !isNonEmptyString(s.label, 80) || !isOptionalString(s.detail, 120) || s.value !== void 0 && !(typeof s.value === "number" && Number.isFinite(s.value) || isNonEmptyString(s.value, 40))) {
+            return { ok: false, reason: "Invalid funnel stage." };
+          }
+        }
+        break;
+      case "timeline":
+        if (!Array.isArray(item.items) || item.items.length === 0 || item.items.length > LIMITS.maxTimelineItems) {
+          return { ok: false, reason: "timeline requires bounded items." };
+        }
+        for (const t of item.items) {
+          if (!isPlainObject2(t) || !isNonEmptyString(t.time, 40) || !isNonEmptyString(t.title, 100) || !isOptionalString(t.detail, 240) || !isOptionalString(t.badge, 40)) {
+            return { ok: false, reason: "Invalid timeline item." };
+          }
+        }
+        break;
+      case "quadrant":
+        if (!isOptionalString(item.xAxis, 60) || !isOptionalString(item.yAxis, 60) || !Array.isArray(item.items) || item.items.length !== 4) {
+          return { ok: false, reason: "quadrant requires exactly 4 items." };
+        }
+        for (const q of item.items) {
+          if (!isPlainObject2(q) || !isNonEmptyString(q.title, 60) || !isOptionalString(q.badge, 40) || !Array.isArray(q.points) || q.points.length === 0 || q.points.length > LIMITS.maxQuadrantPoints || !q.points.every((pt) => isNonEmptyString(pt, 100))) {
+            return { ok: false, reason: "Invalid quadrant item." };
+          }
+        }
+        break;
+      case "distribution":
+        if (!isOptionalString(item.title, 100) || !isOptionalString(item.unit, 20) || !Array.isArray(item.segments) || item.segments.length < 2 || item.segments.length > LIMITS.maxDistributionSegments) {
+          return { ok: false, reason: "distribution requires 2..8 segments." };
+        }
+        for (const seg of item.segments) {
+          if (!isPlainObject2(seg) || !isNonEmptyString(seg.label, 60) || !(typeof seg.value === "number" && Number.isFinite(seg.value) || isNonEmptyString(seg.value, 60)) || !isOptionalString(seg.note, 140)) {
+            return { ok: false, reason: "Invalid distribution segment." };
           }
         }
         break;

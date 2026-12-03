@@ -208,3 +208,54 @@ test("formatIntelligentUiDraft preserves numeric precision and skips forbidden k
   assert.match(draft, /flag: Yes/);
   assert.match(draft, /total: 42/);
 });
+
+test("funnel, timeline, quadrant, and distribution blocks roundtrip via Hermes envelope", () => {
+  const res = validateAndWrapForHermes({
+    title: "Infographic Native Blocks",
+    mode: "native",
+    native: {
+      blocks: [
+        {
+          type: "funnel",
+          variant: "funnel",
+          caption: "多重筛选示意",
+          stages: [
+            { label: "阶段 1", detail: "初始池", value: "100%" },
+            { label: "阶段 2", detail: "通过筛选", tone: "success" },
+          ],
+        },
+        {
+          type: "timeline",
+          items: [
+            { time: "T+0", title: "启动", detail: "初始化完成", badge: "Init" },
+            { time: "T+1s", title: "就绪", tone: "success" },
+          ],
+        },
+        {
+          type: "quadrant",
+          xAxis: "成本 →",
+          yAxis: "↑ 收益",
+          items: [
+            { title: "优先做", badge: "高收益低成本", tone: "success", points: ["原生漏斗图"] },
+            { title: "规划做", points: ["象限矩阵"] },
+            { title: "顺手做", points: ["小优化"] },
+            { title: "暂不做", tone: "warning", points: ["3D 渲染"] },
+          ],
+        },
+        {
+          type: "distribution",
+          title: "端侧使用占比",
+          unit: "%",
+          segments: [
+            { label: "手机端", value: 50, tone: "success" },
+            { label: "桌面端", value: 50 },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  const parsed = parseHermesEnvelope(JSON.stringify(res.envelope), res.envelope.anchor);
+  assert.equal(parsed.ok, true);
+});
